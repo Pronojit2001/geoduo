@@ -1,3 +1,4 @@
+mod app;
 mod hud;
 mod mcp;
 mod tray;
@@ -31,7 +32,7 @@ struct Cli {
     #[arg(long, global = true)]
     verbose: bool,
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
 
 #[derive(Subcommand)]
@@ -120,6 +121,8 @@ enum Command {
     },
     /// Compact HUD status snapshot (window, policy, provider, voice, macros, undo).
     Status,
+    /// Launch the native Windows desktop app (also default when run with no args).
+    App,
     /// Show the native Windows floating HUD pill (click, Esc, or timeout to close).
     Hud {
         /// Auto-close after this many seconds (0 = stay open until clicked/Esc).
@@ -175,7 +178,8 @@ fn main() -> Result<()> {
         .with_target(false)
         .init();
 
-    match cli.command {
+    match cli.command.unwrap_or(Command::App) {
+        Command::App => app::launch(),
         Command::SelfCheck => self_check(),
         Command::Doctor => doctor(),
         Command::Grammar { request } => grammar(&request),

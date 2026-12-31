@@ -108,6 +108,7 @@ geoduo macro list                       # list compiled reusable macros
 | `self-check` | Offline check of instant grammar, safety gate, and app exclusions |
 | `doctor` | Machine diagnostics + auto-detection of local Ollama (`11434`), LM Studio (`1234`), and Whisper (`8080`) |
 | `status` | Concise HUD snapshot (active window, exclusions, hotkey, provider, voice, undo, macros, traces) |
+| `app` | Native Windows desktop app window (default when double-clicking `geoduo.exe` or running with no args) |
 | `hud` | Always-on-top native Win32 floating HUD pill with animated Skydive-style moving GeoDUO emblem |
 | `tray` | Native Windows system tray icon (`geoduo.ico`) with HUD launcher, Settings (`config.json`), Confirm dialog test, and Exit |
 | `voice-setup` | Check, download, and configure a local offline `whisper.cpp` sidecar (`--model base.en`, `--download`, `--check`) |
