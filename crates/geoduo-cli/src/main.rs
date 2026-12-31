@@ -1,6 +1,7 @@
 mod app;
 mod hud;
 mod mcp;
+mod settings;
 mod tray;
 mod voice_setup;
 
@@ -129,6 +130,8 @@ enum Command {
         #[arg(long, default_value_t = 0)]
         seconds: u64,
     },
+    /// Open the native GUI Settings window (Ollama, LM Studio, OpenAI, voice, hotkey).
+    Settings,
     /// Run the GeoDUO system tray icon (HUD, Settings, Confirm dialog, Exit).
     Tray,
     /// Configure or download a local offline whisper.cpp voice sidecar.
@@ -250,6 +253,7 @@ fn main() -> Result<()> {
                 .unwrap_or_else(|_| "demo".into());
             hud::show(&cfg.hotkey, &provider, seconds)
         }
+        Command::Settings => settings::show(),
         Command::Tray => {
             let cfg = Config::load()?;
             let provider = active_provider(&cfg)

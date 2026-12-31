@@ -25,7 +25,6 @@ pub fn launch() -> Result<()> {
         PS_SOLID, SelectObject, SetBkColor, SetBkMode, SetTextColor, TRANSPARENT,
     };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-    use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::{
         BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, BS_PUSHBUTTON, CreateWindowExW, DefWindowProcW,
         DispatchMessageW, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, GetClientRect,
@@ -170,26 +169,6 @@ pub fn launch() -> Result<()> {
         }
     }
 
-    fn open_config() {
-        if let Ok(cfg_path) = Config::path() {
-            if !cfg_path.exists() {
-                let _ = Config::default().save();
-            }
-            let op = to_wide("open");
-            let path = to_wide(&cfg_path.to_string_lossy());
-            unsafe {
-                let _ = ShellExecuteW(
-                    None,
-                    PCWSTR(op.as_ptr()),
-                    PCWSTR(path.as_ptr()),
-                    None,
-                    None,
-                    SW_SHOW,
-                );
-            }
-        }
-    }
-
     unsafe extern "system" fn wnd_proc(
         hwnd: HWND,
         msg: u32,
@@ -290,7 +269,7 @@ pub fn launch() -> Result<()> {
                     CreateWindowExW(
                         Default::default(),
                         PCWSTR(btn_cls.as_ptr()),
-                        PCWSTR(to_wide("Live mode (uses SafetyGate Confirm)").as_ptr()),
+                        PCWSTR(to_wide("Live Mode (asks before risky steps)").as_ptr()),
                         WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_AUTOCHECKBOX as u32),
                         24,
                         132,
@@ -315,10 +294,10 @@ pub fn launch() -> Result<()> {
 
                 // Quick action toolbar
                 let buttons = [
-                    (ID_OBSERVE, "Observe", 24),
+                    (ID_OBSERVE, "Check Screen", 24),
                     (ID_UNDO, "Undo", 136),
-                    (ID_DOCTOR, "Doctor", 248),
-                    (ID_HUD, "Moving HUD", 360),
+                    (ID_DOCTOR, "Health Check", 248),
+                    (ID_HUD, "Floating Bar", 360),
                     (ID_SETTINGS, "Settings", 484),
                 ];
                 for (id, label, x) in buttons {
@@ -704,8 +683,10 @@ pub fn launch() -> Result<()> {
                         append_log(hwnd, "[hud] launched moving floating HUD (4s)");
                     }
                     ID_SETTINGS => {
-                        open_config();
-                        append_log(hwnd, "[settings] opened config.json");
+                        std::thread::spawn(|| {
+                            let _ = crate::settings::show();
+                        });
+                        append_log(hwnd, "[settings] opened Settings window");
                     }
                     _ => {}
                 }
@@ -770,7 +751,7 @@ pub fn launch() -> Result<()> {
     let _ = unsafe { ShowWindow(hwnd, SW_SHOW) };
     append_log(
         hwnd,
-        "Welcome to GeoDUO v0.2.0 by Geodemia!\r\nType a command above (e.g. 'scroll down', 'open calculator') and click Run.\r\nDry-Run is ON by default. Check 'Live mode' to act on the desktop.",
+        "Welcome to GeoDUO by Geodemia!\r\nJust type what you want (for example: 'open calculator' or 'scroll down') and press Run.\r\nPreview mode is ON by default so nothing moves until you turn on Live Mode.\r\nClick Settings anytime to pick a free local AI (Ollama) or cloud model.",
     );
 
     let mut msg = MSG::default();

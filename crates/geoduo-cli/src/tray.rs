@@ -43,14 +43,13 @@ pub fn run_tray(hotkey: &str, provider: &str) -> Result<()> {
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::Shell::{
         NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW, Shell_NotifyIconW,
-        ShellExecuteW,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
         DispatchMessageW, GetCursorPos, GetMessageW, LoadIconW, MF_SEPARATOR, MF_STRING, MSG,
-        PostQuitMessage, RegisterClassW, SW_SHOW, SetForegroundWindow, TPM_BOTTOMALIGN,
-        TPM_LEFTALIGN, TrackPopupMenu, TranslateMessage, WM_COMMAND, WM_DESTROY, WM_LBUTTONDBLCLK,
-        WM_RBUTTONUP, WM_USER, WNDCLASSW,
+        PostQuitMessage, RegisterClassW, SetForegroundWindow, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
+        TrackPopupMenu, TranslateMessage, WM_COMMAND, WM_DESTROY, WM_LBUTTONDBLCLK, WM_RBUTTONUP,
+        WM_USER, WNDCLASSW,
     };
     use windows::core::PCWSTR;
 
@@ -65,26 +64,6 @@ pub fn run_tray(hotkey: &str, provider: &str) -> Result<()> {
 
     fn to_wide(s: &str) -> Vec<u16> {
         OsStr::new(s).encode_wide().chain(Some(0)).collect()
-    }
-
-    fn open_config_file() {
-        if let Ok(cfg_path) = geoduo_core::Config::path() {
-            if !cfg_path.exists() {
-                let _ = geoduo_core::Config::default().save();
-            }
-            let op = to_wide("open");
-            let path = to_wide(&cfg_path.to_string_lossy());
-            unsafe {
-                let _ = ShellExecuteW(
-                    None,
-                    PCWSTR(op.as_ptr()),
-                    PCWSTR(path.as_ptr()),
-                    None,
-                    None,
-                    SW_SHOW,
-                );
-            }
-        }
     }
 
     unsafe extern "system" fn wnd_proc(
@@ -109,7 +88,7 @@ pub fn run_tray(hotkey: &str, provider: &str) -> Result<()> {
                     let _ = unsafe { GetCursorPos(&mut pt) };
                     if let Ok(menu) = unsafe { CreatePopupMenu() } {
                         let s_hud = to_wide("Show Moving HUD (4s)");
-                        let s_cfg = to_wide("Open Settings (config.json)");
+                        let s_cfg = to_wide("Settings...");
                         let s_cfm = to_wide("Test Confirm Gate Dialog");
                         let s_exit = to_wide("Exit GeoDUO");
                         let _ =
@@ -152,7 +131,11 @@ pub fn run_tray(hotkey: &str, provider: &str) -> Result<()> {
                             });
                         }
                     }
-                    ID_SETTINGS => open_config_file(),
+                    ID_SETTINGS => {
+                        std::thread::spawn(|| {
+                            let _ = crate::settings::show();
+                        });
+                    }
                     ID_CONFIRM_DEMO => {
                         let ok = confirm_dialog(
                             "GeoDUO Safety Gate",
