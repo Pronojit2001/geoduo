@@ -43,7 +43,9 @@ Write-Host "Installed GeoDUO $Tag to $InstallDir\geoduo.exe (SHA-256 verified)."
 $UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
 if ($UserPath -notlike "*$InstallDir*") {
     [Environment]::SetEnvironmentVariable("Path", "$UserPath;$InstallDir", "User")
-    Write-Host "Added $InstallDir to your User PATH. Restart your terminal to run 'geoduo'."
-} else {
-    Write-Host "Run 'geoduo doctor' to verify your setup."
+    Write-Host "Added $InstallDir to your User PATH."
 }
+if ($env:Path -notlike "*$InstallDir*") {
+    $env:Path = "$env:Path;$InstallDir"
+}
+Write-Host "Ready! Run 'geoduo doctor' to verify your setup."
