@@ -1,0 +1,47 @@
+{
+  "product": "GeoDUO",
+  "version": "0.1.0",
+  "platform": "windows-x86_64",
+  "license": "MIT",
+  "telemetry": false,
+  "analytics": false,
+  "crash_uploader": false,
+  "auto_update": false,
+  "raw_pixels_transmitted": false,
+  "password_fields_read": false,
+  "excluded_apps_redacted_locally": true,
+  "default_execution_mode": "dry-run",
+  "commands": [
+    {
+      "command": "self-check | doctor | status | grammar | observe | uia-dump | capture | bench | eval | replay | undo | macro | mcp",
+      "network": "none",
+      "destination": null
+    },
+    {
+      "command": "daemon",
+      "network": "only_on_hotkey_model_request",
+      "destination": "user_configured_provider_endpoint"
+    },
+    {
+      "command": "run",
+      "network": "only_on_tier0_and_reflex_miss",
+      "destination": "user_configured_provider_endpoint_or_fallback"
+    },
+    {
+      "command": "voice --dry-run",
+      "network": "none",
+      "destination": null
+    },
+    {
+      "command": "voice",
+      "network": "audio_chunks_only",
+      "destination": "user_configured_stt_endpoint"
+    }
+  ],
+  "local_state_paths": [
+    "%APPDATA%/GeoDUO/config.json",
+    "%APPDATA%/GeoDUO/traces/*.jsonl",
+    "%APPDATA%/GeoDUO/macros/*.json",
+    "%APPDATA%/GeoDUO/undo.jsonl"
+  ]
+}

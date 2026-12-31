@@ -1,0 +1,36 @@
+name: CI (Windows)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --workspace
+      - name: Build release
+        run: cargo build --release --workspace
+      - name: Generate SHA256SUMS
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash target/release/geoduo.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  geoduo.exe" | Out-File -Encoding ascii SHA256SUMS.txt
+      - name: Upload release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: geoduo-windows-x86_64
+          path: |
+            target/release/geoduo.exe
+            SHA256SUMS.txt
+            SECURITY-MANIFEST.json

@@ -1,0 +1,13 @@
+GeoDUO — an independent open-source project.
+
+Architecture ideas (change-gated screen streaming, dual-brain decomposition,
+line-by-line streaming execution, zero-LLM instant grammar, hard safety gates,
+DOM-first control invocation) are inspired by the public documentation and
+design of OpenAI Skydive, BUADive (MIT), Freefall (MIT), Opensky (MIT),
+DeskDive (MIT/Apache-2.0), Wingsuit (MIT) and localdive.
+
+No source code is copied from those projects. All code in this repository is
+written independently for GeoDUO and released under the MIT license.
+
+"Skydive", "ChatGPT", "Codex", "Claude", "Gemini" and other product names are
+trademarks of their respective owners. GeoDUO is not affiliated with OpenAI.

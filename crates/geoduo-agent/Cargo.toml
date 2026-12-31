@@ -1,0 +1,20 @@
+[package]
+name = "geoduo-agent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+geoduo-core.workspace = true
+geoduo-safety.workspace = true
+geoduo-vision.workspace = true
+geoduo-os.workspace = true
+futures.workspace = true
+geoduo-providers.workspace = true
+geoduo-voice.workspace = true
+tokio.workspace = true
+tracing.workspace = true
