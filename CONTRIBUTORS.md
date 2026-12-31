@@ -1,10 +1,10 @@
 # Contributors
 
-Thanks to everyone helping build GeoDUO!
+Thanks to everyone helping build **GeoDUO** by [Geodemia](https://geodemia.com)!
 
 ## Maintainer
 
-- **Pronojit** ([@Pronojit2001](https://github.com/Pronojit2001)) — creator and maintainer
+- **Pronojit** ([@Pronojit2001](https://github.com/Pronojit2001)) — creator and maintainer ([Geodemia](https://geodemia.com))
 
 ## All Contributors
 
