@@ -1,0 +1,28 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+
+PackageIdentifier: Geodemia.GeoDUO
+PackageVersion: 0.1.0
+PackageLocale: en-US
+Publisher: Geodemia
+PublisherUrl: https://geodemia.com
+PublisherSupportUrl: https://github.com/Pronojit2001/geoduo/issues
+PackageName: GeoDUO
+PackageUrl: https://github.com/Pronojit2001/geoduo
+License: MIT
+LicenseUrl: https://github.com/Pronojit2001/geoduo/blob/main/LICENSE
+ShortDescription: Open-source real-time voice and screen desktop AI agent built in Rust for Windows.
+Description: >-
+  GeoDUO by Geodemia combines change-gated continuous screen perception,
+  multi-tier local-first routing, line-by-line streaming execution, hard local
+  safety gates with an undo journal, full-duplex voice, and a stdio MCP server
+  in one small native Rust binary for Windows.
+Tags:
+  - ai-agent
+  - computer-use
+  - desktop-automation
+  - rust
+  - voice-control
+  - mcp
+  - geodemia
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

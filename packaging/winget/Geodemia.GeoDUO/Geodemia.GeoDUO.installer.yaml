@@ -1,0 +1,15 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
+
+PackageIdentifier: Geodemia.GeoDUO
+PackageVersion: 0.1.0
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+  - RelativeFilePath: geoduo.exe
+    PortableCommandAlias: geoduo
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/Pronojit2001/geoduo/releases/download/v0.1.0/geoduo-v0.1.0-windows-x86_64.zip
+    InstallerSha256: 237B4E671975ACC47260CB5302775F51052A6099D5EF07DFD3FEEDAefd71C9EE
+ManifestType: installer
+ManifestVersion: 1.6.0

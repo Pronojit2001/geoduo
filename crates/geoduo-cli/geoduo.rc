@@ -1,8 +1,8 @@
 1 ICON "..\\..\\assets\\geoduo.ico"
 
 1 VERSIONINFO
-FILEVERSION 0,1,0,0
-PRODUCTVERSION 0,1,0,0
+FILEVERSION 0,2,0,0
+PRODUCTVERSION 0,2,0,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS 0x40004L
@@ -15,12 +15,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "GeoDUO contributors"
             VALUE "FileDescription", "GeoDUO - real-time voice and screen desktop agent"
-            VALUE "FileVersion", "0.1.0"
+            VALUE "FileVersion", "0.2.0"
             VALUE "InternalName", "geoduo.exe"
             VALUE "LegalCopyright", "MIT License"
             VALUE "OriginalFilename", "geoduo.exe"
             VALUE "ProductName", "GeoDUO"
-            VALUE "ProductVersion", "0.1.0"
+            VALUE "ProductVersion", "0.2.0"
         END
     END
     BLOCK "VarFileInfo"

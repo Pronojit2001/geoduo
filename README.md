@@ -31,6 +31,10 @@
 
 ---
 
+<p align="center">
+  <img src="assets/demo.gif" alt="GeoDUO animated demo" width="760" />
+</p>
+
 GeoDUO combines the five proven patterns of modern computer-use agents into one small, auditable native Rust binary for Windows:
 
 1. **Change-gated continuous perception** — 48-tile dirty-region screen deltas + native Windows UI Automation trees with `#id` handles, not screenshot-turn ping-pong.
@@ -61,6 +65,10 @@ Downloads the latest [GitHub Release](https://github.com/Pronojit2001/geoduo/rel
 ```powershell
 irm https://raw.githubusercontent.com/Pronojit2001/geoduo/main/install.ps1 | iex
 ```
+
+### WinGet manifest
+
+A WinGet 1.6 package manifest is included at [packaging/winget/Geodemia.GeoDUO](packaging/winget/Geodemia.GeoDUO) (ready for submission to `microsoft/winget-pkgs` for `winget install Geodemia.GeoDUO`).
 
 ### Manual download
 
@@ -100,7 +108,9 @@ geoduo macro list                       # list compiled reusable macros
 | `self-check` | Offline check of instant grammar, safety gate, and app exclusions |
 | `doctor` | Machine diagnostics + auto-detection of local Ollama (`11434`), LM Studio (`1234`), and Whisper (`8080`) |
 | `status` | Concise HUD snapshot (active window, exclusions, hotkey, provider, voice, undo, macros, traces) |
-| `hud` | Always-on-top native Win32 floating HUD pill styled in GeoDUO/Geodemia colors |
+| `hud` | Always-on-top native Win32 floating HUD pill with animated Skydive-style moving GeoDUO emblem |
+| `tray` | Native Windows system tray icon (`geoduo.ico`) with HUD launcher, Settings (`config.json`), Confirm dialog test, and Exit |
+| `voice-setup` | Check, download, and configure a local offline `whisper.cpp` sidecar (`--model base.en`, `--download`, `--check`) |
 | `grammar "<text>"` | Show Tier 0 zero-LLM actions parsed without any network call |
 | `observe` | Capture one 48-tile dirty-region diff + redacted Windows UIA delta |
 | `daemon` | Continuous change-gated perception loop with global talk hotkey (`alt+shift+space`) and `Esc×2` stop |

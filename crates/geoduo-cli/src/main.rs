@@ -1,5 +1,7 @@
 mod hud;
 mod mcp;
+mod tray;
+mod voice_setup;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
@@ -124,6 +126,20 @@ enum Command {
         #[arg(long, default_value_t = 0)]
         seconds: u64,
     },
+    /// Run the GeoDUO system tray icon (HUD, Settings, Confirm dialog, Exit).
+    Tray,
+    /// Configure or download a local offline whisper.cpp voice sidecar.
+    VoiceSetup {
+        /// Whisper model name (e.g. tiny.en, base.en, small.en).
+        #[arg(long, default_value = "base.en")]
+        model: String,
+        /// Only check status without modifying config or downloading.
+        #[arg(long)]
+        check: bool,
+        /// Download the ggml model file via curl.exe if missing.
+        #[arg(long)]
+        download: bool,
+    },
     /// Run a stdio JSON-RPC 2.0 MCP server for coding agents (dry-run by default).
     Mcp,
     /// Show the compact system prompt used for streaming action lines.
@@ -230,6 +246,18 @@ fn main() -> Result<()> {
                 .unwrap_or_else(|_| "demo".into());
             hud::show(&cfg.hotkey, &provider, seconds)
         }
+        Command::Tray => {
+            let cfg = Config::load()?;
+            let provider = active_provider(&cfg)
+                .map(|p| p.info().name)
+                .unwrap_or_else(|_| "demo".into());
+            tray::run_tray(&cfg.hotkey, &provider)
+        }
+        Command::VoiceSetup {
+            model,
+            check,
+            download,
+        } => voice_setup::run(Some(&model), check, download),
         Command::Mcp => mcp::serve(),
         Command::Prompt => {
             println!("{}", ACTION_SYSTEM_PROMPT);

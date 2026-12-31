@@ -427,10 +427,11 @@ dependencies = [
 
 [[package]]
 name = "geoduo"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "clap",
+ "dirs",
  "geoduo-agent",
  "geoduo-core",
  "geoduo-os",
@@ -446,7 +447,7 @@ dependencies = [
 
 [[package]]
 name = "geoduo-agent"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "futures",
@@ -462,7 +463,7 @@ dependencies = [
 
 [[package]]
 name = "geoduo-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -474,7 +475,7 @@ dependencies = [
 
 [[package]]
 name = "geoduo-os"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -486,7 +487,7 @@ dependencies = [
 
 [[package]]
 name = "geoduo-providers"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "futures",
@@ -500,7 +501,7 @@ dependencies = [
 
 [[package]]
 name = "geoduo-safety"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -511,7 +512,7 @@ dependencies = [
 
 [[package]]
 name = "geoduo-vision"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -522,7 +523,7 @@ dependencies = [
 
 [[package]]
 name = "geoduo-voice"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "geoduo-core",
