@@ -1,0 +1,46 @@
+name: Release (Windows)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build release binary
+        run: cargo build --release --workspace
+      - name: Package Windows release
+        shell: pwsh
+        run: |
+          $tag = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "v0.1.0" }
+          $stage = "dist/geoduo-$tag-windows-x86_64"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item target/release/geoduo.exe $stage/
+          Copy-Item README.md, LICENSE, NOTICE, SECURITY-MANIFEST.json $stage/
+          $zip = "dist/geoduo-$tag-windows-x86_64.zip"
+          Compress-Archive -Path "$stage/*" -DestinationPath $zip -Force
+          $exeHash = (Get-FileHash target/release/geoduo.exe -Algorithm SHA256).Hash.ToLower()
+          $zipHash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          @(
+            "$exeHash  geoduo.exe"
+            "$zipHash  geoduo-$tag-windows-x86_64.zip"
+          ) | Out-File -Encoding ascii dist/SHA256SUMS.txt
+          Copy-Item target/release/geoduo.exe dist/geoduo.exe -Force
+          Copy-Item SECURITY-MANIFEST.json dist/SECURITY-MANIFEST.json -Force
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/geoduo.exe
+            dist/geoduo-*-windows-x86_64.zip
+            dist/SHA256SUMS.txt
+            dist/SECURITY-MANIFEST.json

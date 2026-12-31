@@ -4,6 +4,12 @@
 
 # GeoDUO
 
+<p align="center">
+  <a href="https://github.com/Pronojit2001/geoduo/releases"><img src="https://img.shields.io/github/v/release/Pronojit2001/geoduo?color=7AA761&label=release" alt="Latest release" /></a>
+  <a href="https://github.com/Pronojit2001/geoduo/actions/workflows/ci.yml"><img src="https://github.com/Pronojit2001/geoduo/actions/workflows/ci.yml/badge.svg" alt="CI (Windows)" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-142B54" alt="MIT License" /></a>
+</p>
+
 **Open-source, cross-platform, real-time voice and screen desktop agent written in Rust.**
 Talk or type, watch every move, change your mind mid-task — no subscription, no vendor lock-in.
 
@@ -85,6 +91,18 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the design, [SECURITY.md](SECURITY.md
 - **Phase 1 (in progress)** — change-gated observation ring, live provider streaming, Windows UIA invocation, global hotkey + Esc×2 human takeover, and the continuous perception daemon are done; remaining: macOS AX + ScreenCaptureKit and Linux AT-SPI + X11/PipeWire.
 - **Phase 2** — full-duplex voice + local TTS on all OSes, small offline reflex/grounding bundle, undo journal UX, parallel per-app agents with shared input arbiter.
 - **Phase 3** — trace→macro compiler, `Realtime-Bench`/`OSWorld` adapters, signed + SBOM + attested releases, HUD/tray/settings app.
+
+## Install & Releases (Windows x86_64)
+
+Download prebuilt binaries (`geoduo.exe`, `geoduo-v*-windows-x86_64.zip`, `SHA256SUMS.txt`, and `SECURITY-MANIFEST.json`) from [GitHub Releases](https://github.com/Pronojit2001/geoduo/releases), or install via PowerShell with automatic SHA-256 verification:
+
+```powershell
+irm https://raw.githubusercontent.com/Pronojit2001/geoduo/main/install.ps1 | iex
+```
+
+## Contributors
+
+Maintained by [@Pronojit2001](https://github.com/Pronojit2001). See [CONTRIBUTORS.md](CONTRIBUTORS.md) and the [GitHub Contributors graph](https://github.com/Pronojit2001/geoduo/graphs/contributors).
 
 ## License
 
