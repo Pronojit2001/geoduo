@@ -3,10 +3,12 @@
 
 pub mod arbiter;
 pub mod reflex;
+pub mod settle;
 pub mod takeover;
 
 pub use arbiter::{InputArbiter, InputLease};
 pub use reflex::{ReflexMatch, match_reflex};
+pub use settle::{is_clock_like, snapshot_fingerprint, wait_for_settle};
 pub use takeover::TakeoverDetector;
 
 use anyhow::{Result, bail};
@@ -351,8 +353,16 @@ impl AgentLoop {
                     record.outcome = "stopped".into();
                     break;
                 }
+                let before_fp = if mode == ExecutionMode::Live {
+                    settle::snapshot_fingerprint(&self.os)
+                } else {
+                    None
+                };
                 let t1 = Instant::now();
                 let mut context = self.observe();
+                if let Some(mem) = load_memory_hint() {
+                    context.push_str(&format!("\n\nUser memory:\n{mem}"));
+                }
                 if !actions.is_empty() {
                     context.push_str(&format!(
                         "\n\nStep {step}/{max_steps}. Actions already executed:\n- {}",
@@ -449,8 +459,18 @@ impl AgentLoop {
                 {
                     break;
                 }
-                // Settle briefly so newly opened apps/menus/pages update before re-observing.
-                std::thread::sleep(std::time::Duration::from_millis(350));
+                // Adaptive settle: wait only until the UI meaningfully changes (ignoring clocks).
+                let settled_ms = settle::wait_for_settle(
+                    &self.os,
+                    before_fp,
+                    std::time::Duration::from_millis(900),
+                );
+                record.spans.push(Span {
+                    name: format!("settle-{step}"),
+                    start_ms: start.elapsed().as_millis().saturating_sub(settled_ms),
+                    duration_ms: settled_ms,
+                    detail: Some("adaptive UIA delta settle".into()),
+                });
             }
         }
 
@@ -630,6 +650,21 @@ fn window_label(os: &OsBackend) -> String {
         .active_window()
         .map(|w| format!("{} [{}]", w.title, w.class))
         .unwrap_or_else(|_| "<unknown>".into())
+}
+
+fn load_memory_hint() -> Option<String> {
+    let path = Config::dir().ok()?.join("memory").join("memory.md");
+    let raw = std::fs::read_to_string(path).ok()?;
+    let trimmed = raw
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#') && *l != "Preferences and durable facts.")
+        .collect::<Vec<_>>()
+        .join("\n");
+    if trimmed.is_empty() {
+        return None;
+    }
+    Some(trimmed.chars().take(600).collect())
 }
 
 fn dispatch_action(
