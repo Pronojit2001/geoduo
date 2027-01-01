@@ -1,6 +1,7 @@
 mod app;
 mod hud;
 mod mcp;
+mod notch;
 mod settings;
 mod tray;
 mod voice_setup;
@@ -128,6 +129,8 @@ enum Command {
     Status,
     /// Launch the native Windows desktop app (also default when run with no args).
     App,
+    /// Show the MacBook-Pro-style Dynamic Notch docked at top-center.
+    Notch,
     /// Show the native Windows floating HUD pill (click, Esc, or timeout to close).
     Hud {
         /// Auto-close after this many seconds (0 = stay open until clicked/Esc).
@@ -255,6 +258,13 @@ fn main() -> Result<()> {
         },
         Command::Eval { suite, output } => eval_suite(&suite, output.as_deref()),
         Command::Status => status(),
+        Command::Notch => {
+            let cfg = Config::load()?;
+            let provider = active_provider(&cfg)
+                .map(|p| p.info().name)
+                .unwrap_or_else(|_| "demo".into());
+            notch::show(&cfg.hotkey, &provider)
+        }
         Command::Hud { seconds } => {
             let cfg = Config::load()?;
             let provider = active_provider(&cfg)

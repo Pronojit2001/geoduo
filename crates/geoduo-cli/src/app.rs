@@ -350,7 +350,7 @@ pub fn launch() -> Result<()> {
                     (ID_OBSERVE, "Check Screen", 24),
                     (ID_UNDO, "Undo", 136),
                     (ID_DOCTOR, "Health Check", 248),
-                    (ID_HUD, "Floating Bar", 360),
+                    (ID_HUD, "Notch", 360),
                     (ID_SETTINGS, "Settings", 484),
                 ];
                 for (id, label, x) in buttons {
@@ -799,9 +799,12 @@ pub fn launch() -> Result<()> {
                             .map(|p| p.info().name)
                             .unwrap_or_else(|_| "demo".into());
                         std::thread::spawn(move || {
-                            let _ = crate::hud::show(&cfg.hotkey, &prov, 4);
+                            let _ = crate::notch::show(&cfg.hotkey, &prov);
                         });
-                        append_log(hwnd, "[hud] launched moving floating HUD (4s)");
+                        append_log(
+                            hwnd,
+                            "[notch] launched Dynamic Notch at top-center (click to expand, Esc to close)",
+                        );
                     }
                     ID_SETTINGS => {
                         let hwnd_raw = hwnd.0 as isize;

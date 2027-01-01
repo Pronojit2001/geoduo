@@ -87,7 +87,7 @@ pub fn run_tray(hotkey: &str, provider: &str) -> Result<()> {
                     let mut pt = POINT::default();
                     let _ = unsafe { GetCursorPos(&mut pt) };
                     if let Ok(menu) = unsafe { CreatePopupMenu() } {
-                        let s_hud = to_wide("Show Moving HUD (4s)");
+                        let s_hud = to_wide("Toggle Dynamic Notch");
                         let s_cfg = to_wide("Settings...");
                         let s_cfm = to_wide("Test Confirm Gate Dialog");
                         let s_exit = to_wide("Exit GeoDUO");
@@ -127,7 +127,7 @@ pub fn run_tray(hotkey: &str, provider: &str) -> Result<()> {
                             let hk = hk.clone();
                             let prov = prov.clone();
                             std::thread::spawn(move || {
-                                let _ = crate::hud::show(&hk, &prov, 4);
+                                let _ = crate::notch::show(&hk, &prov);
                             });
                         }
                     }
