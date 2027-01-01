@@ -441,7 +441,7 @@ pub fn show() -> Result<()> {
                             ID_ENDPOINT,
                             "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
                         );
-                        set_text(hwnd, ID_MODEL, "gemini-2.5-flash");
+                        set_text(hwnd, ID_MODEL, "gemini-3.5-flash-lite");
                     }
                     ID_PRESET_GROQ => {
                         set_text(

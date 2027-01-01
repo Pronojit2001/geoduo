@@ -109,7 +109,10 @@ impl Config {
             return Ok(Self::default());
         }
         let bytes = std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
-        serde_json::from_slice(&bytes).with_context(|| format!("parsing {}", path.display()))
+        let text = std::str::from_utf8(&bytes)
+            .with_context(|| format!("invalid UTF-8 in {}", path.display()))?;
+        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+        serde_json::from_str(text).with_context(|| format!("parsing {}", path.display()))
     }
 
     pub fn save(&self) -> Result<()> {
