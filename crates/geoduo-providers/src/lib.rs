@@ -96,7 +96,12 @@ impl OpenAiCompatible {
         };
         let api_key = std::env::var("GEODUO_API_KEY")
             .ok()
-            .or_else(|| std::env::var("OPENAI_API_KEY").ok());
+            .or_else(|| std::env::var("OPENAI_API_KEY").ok())
+            .or_else(|| {
+                cfg.provider_api_key
+                    .clone()
+                    .filter(|s| !s.trim().is_empty())
+            });
         Ok(Some(
             Self::new(endpoint.clone(), model.clone(), api_key)?.with_no_think(cfg.no_think),
         ))

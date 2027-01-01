@@ -21,6 +21,9 @@ pub struct Config {
     /// Optional OpenAI-compatible endpoint for model turns.
     pub provider_endpoint: Option<String>,
     pub provider_model: Option<String>,
+    /// Optional API key stored locally (used if GEODUO_API_KEY / OPENAI_API_KEY env vars are unset).
+    #[serde(default)]
+    pub provider_api_key: Option<String>,
     /// Optional OpenAI-compatible `/audio/transcriptions` endpoint for voice input.
     #[serde(default)]
     pub stt_endpoint: Option<String>,
@@ -70,6 +73,7 @@ impl Default for Config {
             record_traces: true,
             provider_endpoint: None,
             provider_model: None,
+            provider_api_key: None,
             stt_endpoint: None,
             stt_model: None,
             fallback_endpoint: None,

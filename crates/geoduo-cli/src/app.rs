@@ -46,6 +46,9 @@ pub fn launch() -> Result<()> {
     const ID_HUD: usize = 2007;
     const ID_SETTINGS: usize = 2008;
     const ID_LOG: usize = 2009;
+    const ID_QUICK_CALC: usize = 2010;
+    const ID_QUICK_SCROLL: usize = 2011;
+    const ID_QUICK_TAB: usize = 2012;
     const TIMER_ANIM_ID: usize = 1;
 
     struct AppState {
@@ -264,16 +267,16 @@ pub fn launch() -> Result<()> {
                     }
                 }
 
-                // Live mode checkbox (unchecked = safe Dry-Run by default)
+                // Live mode checkbox + quick-try chips on the same row
                 if let Ok(chk) = unsafe {
                     CreateWindowExW(
                         Default::default(),
-                        PCWSTR(btn_cls.as_ptr()),
+                        PCWSTR(to_wide("BUTTON").as_ptr()),
                         PCWSTR(to_wide("Live Mode (asks before risky steps)").as_ptr()),
                         WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_AUTOCHECKBOX as u32),
                         24,
                         132,
-                        310,
+                        280,
                         24,
                         hwnd,
                         HMENU(ID_LIVE_CHK as *mut _),
@@ -289,6 +292,37 @@ pub fn launch() -> Result<()> {
                             WPARAM(font.0 as usize),
                             LPARAM(1),
                         );
+                    }
+                }
+                for (id, label, x) in [
+                    (ID_QUICK_CALC, "Try: Calc", 316),
+                    (ID_QUICK_SCROLL, "Try: Scroll", 412),
+                    (ID_QUICK_TAB, "Try: Tab", 508),
+                ] {
+                    if let Ok(btn) = unsafe {
+                        CreateWindowExW(
+                            Default::default(),
+                            PCWSTR(btn_cls.as_ptr()),
+                            PCWSTR(to_wide(label).as_ptr()),
+                            WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_PUSHBUTTON as u32),
+                            x,
+                            131,
+                            88,
+                            24,
+                            hwnd,
+                            HMENU(id as *mut _),
+                            hinst,
+                            None,
+                        )
+                    } {
+                        unsafe {
+                            let _ = SendMessageW(
+                                btn,
+                                windows::Win32::UI::WindowsAndMessaging::WM_SETFONT,
+                                WPARAM(font.0 as usize),
+                                LPARAM(1),
+                            );
+                        }
                     }
                 }
 
@@ -616,6 +650,9 @@ pub fn launch() -> Result<()> {
                         let req = get_control_text(hwnd, ID_INPUT);
                         run_command_text(hwnd, &req);
                     }
+                    ID_QUICK_CALC => run_command_text(hwnd, "open calculator"),
+                    ID_QUICK_SCROLL => run_command_text(hwnd, "scroll down"),
+                    ID_QUICK_TAB => run_command_text(hwnd, "next tab"),
                     ID_OBSERVE => {
                         let cfg = Config::load().unwrap_or_default();
                         let os = Arc::new(OsBackend::new());

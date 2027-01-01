@@ -1,8 +1,9 @@
 //! Real native Windows GUI Settings window (`settings::show()`).
 //!
 //! Designed so anyone can configure GeoDUO in seconds without editing JSON:
-//! one-click presets (Ollama, LM Studio, OpenAI), plain-English labels,
-//! checkboxes for safety/speed, and a Save button.
+//! one-click presets (Ollama, LM Studio, Gemini, Groq, OpenRouter, OpenAI),
+//! optional masked API key field, plain-English labels, checkboxes for
+//! safety/speed, and a Save button.
 
 use anyhow::Result;
 
@@ -20,27 +21,31 @@ pub fn show() -> Result<()> {
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::WindowsAndMessaging::{
         BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, BS_PUSHBUTTON, CreateWindowExW, DefWindowProcW,
-        DispatchMessageW, GetClientRect, GetDlgItem, GetMessageW, GetSystemMetrics,
-        GetWindowTextLengthW, GetWindowTextW, HMENU, LoadIconW, MB_ICONINFORMATION, MB_OK,
-        MB_TOPMOST, MSG, MessageBoxW, PostQuitMessage, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN,
-        SW_SHOW, SendMessageW, SetWindowTextW, ShowWindow, TranslateMessage, WINDOW_STYLE,
-        WM_COMMAND, WM_CREATE, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DESTROY, WM_PAINT,
-        WM_SETFONT, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_MINIMIZEBOX, WS_OVERLAPPED,
-        WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+        DispatchMessageW, ES_AUTOHSCROLL, ES_PASSWORD, GetClientRect, GetDlgItem, GetMessageW,
+        GetSystemMetrics, GetWindowTextLengthW, GetWindowTextW, HMENU, LoadIconW,
+        MB_ICONINFORMATION, MB_OK, MB_TOPMOST, MSG, MessageBoxW, PostQuitMessage, RegisterClassW,
+        SM_CXSCREEN, SM_CYSCREEN, SW_SHOW, SendMessageW, SetWindowTextW, ShowWindow,
+        TranslateMessage, WINDOW_STYLE, WM_COMMAND, WM_CREATE, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC,
+        WM_DESTROY, WM_PAINT, WM_SETFONT, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD,
+        WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
     };
     use windows::core::PCWSTR;
 
     const ID_PRESET_OLLAMA: usize = 3001;
     const ID_PRESET_LMSTUDIO: usize = 3002;
-    const ID_PRESET_OPENAI: usize = 3003;
-    const ID_ENDPOINT: usize = 3004;
-    const ID_MODEL: usize = 3005;
-    const ID_STT: usize = 3006;
-    const ID_HOTKEY: usize = 3007;
-    const ID_CONFIRM: usize = 3008;
-    const ID_FAST: usize = 3009;
-    const ID_SAVE: usize = 3010;
-    const ID_CANCEL: usize = 3011;
+    const ID_PRESET_GEMINI: usize = 3003;
+    const ID_PRESET_GROQ: usize = 3004;
+    const ID_PRESET_OPENROUTER: usize = 3005;
+    const ID_PRESET_OPENAI: usize = 3006;
+    const ID_ENDPOINT: usize = 3010;
+    const ID_MODEL: usize = 3011;
+    const ID_API_KEY: usize = 3012;
+    const ID_STT: usize = 3013;
+    const ID_HOTKEY: usize = 3014;
+    const ID_CONFIRM: usize = 3015;
+    const ID_FAST: usize = 3016;
+    const ID_SAVE: usize = 3017;
+    const ID_CANCEL: usize = 3018;
 
     struct State {
         hinstance: isize,
@@ -111,17 +116,28 @@ pub fn show() -> Result<()> {
         }
     }
 
-    fn make_edit(hwnd: HWND, hinst: HINSTANCE, font: isize, id: usize, x: i32, y: i32, w: i32) {
+    #[allow(clippy::too_many_arguments)]
+    fn make_edit(
+        hwnd: HWND,
+        hinst: HINSTANCE,
+        font: isize,
+        id: usize,
+        x: i32,
+        y: i32,
+        w: i32,
+        password: bool,
+    ) {
+        let extra = if password {
+            ES_AUTOHSCROLL | ES_PASSWORD
+        } else {
+            ES_AUTOHSCROLL
+        };
         if let Ok(edit) = unsafe {
             CreateWindowExW(
                 Default::default(),
                 PCWSTR(to_wide("EDIT").as_ptr()),
                 PCWSTR(to_wide("").as_ptr()),
-                WS_CHILD
-                    | WS_VISIBLE
-                    | WS_BORDER
-                    | WS_TABSTOP
-                    | WINDOW_STYLE(windows::Win32::UI::WindowsAndMessaging::ES_AUTOHSCROLL as u32),
+                WS_CHILD | WS_VISIBLE | WS_BORDER | WS_TABSTOP | WINDOW_STYLE(extra as u32),
                 x,
                 y,
                 w,
@@ -205,7 +221,7 @@ pub fn show() -> Result<()> {
                 };
                 let f = font.0 as isize;
 
-                make_label(hwnd, hinst, f, "Quick setup presets:", 24, 18, 220);
+                make_label(hwnd, hinst, f, "1-Click Setup Presets:", 24, 16, 260);
                 make_btn(
                     hwnd,
                     hinst,
@@ -213,8 +229,8 @@ pub fn show() -> Result<()> {
                     ID_PRESET_OLLAMA,
                     "Ollama (Free)",
                     24,
-                    42,
-                    130,
+                    40,
+                    136,
                     28,
                 );
                 make_btn(
@@ -223,36 +239,70 @@ pub fn show() -> Result<()> {
                     f,
                     ID_PRESET_LMSTUDIO,
                     "LM Studio",
-                    164,
-                    42,
-                    110,
+                    170,
+                    40,
+                    136,
                     28,
                 );
                 make_btn(
                     hwnd,
                     hinst,
                     f,
-                    ID_PRESET_OPENAI,
-                    "OpenAI Cloud",
-                    284,
-                    42,
-                    130,
+                    ID_PRESET_GEMINI,
+                    "Gemini (Free)",
+                    316,
+                    40,
+                    138,
                     28,
                 );
+                make_btn(
+                    hwnd,
+                    hinst,
+                    f,
+                    ID_PRESET_GROQ,
+                    "Groq (Fast)",
+                    24,
+                    74,
+                    136,
+                    28,
+                );
+                make_btn(
+                    hwnd,
+                    hinst,
+                    f,
+                    ID_PRESET_OPENROUTER,
+                    "OpenRouter",
+                    170,
+                    74,
+                    136,
+                    28,
+                );
+                make_btn(hwnd, hinst, f, ID_PRESET_OPENAI, "OpenAI", 316, 74, 138, 28);
 
                 make_label(
                     hwnd,
                     hinst,
                     f,
-                    "AI Model Address (leave blank for offline demo):",
+                    "AI Model Address (leave blank for instant commands only):",
                     24,
-                    84,
+                    116,
                     430,
                 );
-                make_edit(hwnd, hinst, f, ID_ENDPOINT, 24, 106, 430);
+                make_edit(hwnd, hinst, f, ID_ENDPOINT, 24, 138, 430, false);
 
-                make_label(hwnd, hinst, f, "AI Model Name:", 24, 144, 430);
-                make_edit(hwnd, hinst, f, ID_MODEL, 24, 166, 430);
+                make_label(hwnd, hinst, f, "AI Model Name:", 24, 174, 430);
+                make_edit(hwnd, hinst, f, ID_MODEL, 24, 196, 430, false);
+
+                make_label(
+                    hwnd,
+                    hinst,
+                    f,
+                    "API Key (optional for cloud; not needed for Ollama/LM Studio):",
+                    24,
+                    232,
+                    430,
+                );
+                make_edit(hwnd, hinst, f, ID_API_KEY, 24, 254, 430, true);
 
                 make_label(
                     hwnd,
@@ -260,17 +310,17 @@ pub fn show() -> Result<()> {
                     f,
                     "Voice Server Address (optional, e.g. local Whisper):",
                     24,
-                    204,
+                    290,
                     430,
                 );
-                make_edit(hwnd, hinst, f, ID_STT, 24, 226, 430);
+                make_edit(hwnd, hinst, f, ID_STT, 24, 312, 430, false);
 
-                make_label(hwnd, hinst, f, "Shortcut Key (Talk / Wake):", 24, 264, 260);
-                make_edit(hwnd, hinst, f, ID_HOTKEY, 24, 286, 220);
+                make_label(hwnd, hinst, f, "Shortcut Key (Talk / Wake):", 24, 348, 260);
+                make_edit(hwnd, hinst, f, ID_HOTKEY, 24, 370, 220, false);
 
                 for (id, text, y) in [
-                    (ID_CONFIRM, "Ask me before risky actions (Recommended)", 328),
-                    (ID_FAST, "Fast mode (skip slow thinking delay)", 358),
+                    (ID_CONFIRM, "Ask me before risky actions (Recommended)", 412),
+                    (ID_FAST, "Fast mode (skip slow thinking delay)", 440),
                 ] {
                     if let Ok(chk) = unsafe {
                         CreateWindowExW(
@@ -297,8 +347,8 @@ pub fn show() -> Result<()> {
                     }
                 }
 
-                make_btn(hwnd, hinst, f, ID_SAVE, "Save Settings", 224, 400, 120, 32);
-                make_btn(hwnd, hinst, f, ID_CANCEL, "Cancel", 354, 400, 100, 32);
+                make_btn(hwnd, hinst, f, ID_SAVE, "Save Settings", 224, 478, 120, 32);
+                make_btn(hwnd, hinst, f, ID_CANCEL, "Cancel", 354, 478, 100, 32);
 
                 let cfg = Config::load().unwrap_or_default();
                 set_text(
@@ -307,6 +357,11 @@ pub fn show() -> Result<()> {
                     cfg.provider_endpoint.as_deref().unwrap_or(""),
                 );
                 set_text(hwnd, ID_MODEL, cfg.provider_model.as_deref().unwrap_or(""));
+                set_text(
+                    hwnd,
+                    ID_API_KEY,
+                    cfg.provider_api_key.as_deref().unwrap_or(""),
+                );
                 set_text(hwnd, ID_STT, cfg.stt_endpoint.as_deref().unwrap_or(""));
                 set_text(hwnd, ID_HOTKEY, &cfg.hotkey);
                 set_checked(hwnd, ID_CONFIRM, cfg.confirm_irreversible);
@@ -361,6 +416,7 @@ pub fn show() -> Result<()> {
                             "http://127.0.0.1:11434/v1/chat/completions",
                         );
                         set_text(hwnd, ID_MODEL, "qwen2.5:7b");
+                        set_text(hwnd, ID_API_KEY, "");
                     }
                     ID_PRESET_LMSTUDIO => {
                         set_text(
@@ -369,6 +425,31 @@ pub fn show() -> Result<()> {
                             "http://127.0.0.1:1234/v1/chat/completions",
                         );
                         set_text(hwnd, ID_MODEL, "local-model");
+                        set_text(hwnd, ID_API_KEY, "");
+                    }
+                    ID_PRESET_GEMINI => {
+                        set_text(
+                            hwnd,
+                            ID_ENDPOINT,
+                            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+                        );
+                        set_text(hwnd, ID_MODEL, "gemini-2.5-flash");
+                    }
+                    ID_PRESET_GROQ => {
+                        set_text(
+                            hwnd,
+                            ID_ENDPOINT,
+                            "https://api.groq.com/openai/v1/chat/completions",
+                        );
+                        set_text(hwnd, ID_MODEL, "llama-3.3-70b-versatile");
+                    }
+                    ID_PRESET_OPENROUTER => {
+                        set_text(
+                            hwnd,
+                            ID_ENDPOINT,
+                            "https://openrouter.ai/api/v1/chat/completions",
+                        );
+                        set_text(hwnd, ID_MODEL, "openai/gpt-4o-mini");
                     }
                     ID_PRESET_OPENAI => {
                         set_text(
@@ -382,10 +463,12 @@ pub fn show() -> Result<()> {
                         let mut cfg = Config::load().unwrap_or_default();
                         let ep = get_text(hwnd, ID_ENDPOINT);
                         let mdl = get_text(hwnd, ID_MODEL);
+                        let key = get_text(hwnd, ID_API_KEY);
                         let stt = get_text(hwnd, ID_STT);
                         let hk = get_text(hwnd, ID_HOTKEY);
                         cfg.provider_endpoint = (!ep.is_empty()).then_some(ep);
                         cfg.provider_model = (!mdl.is_empty()).then_some(mdl);
+                        cfg.provider_api_key = (!key.is_empty()).then_some(key);
                         cfg.stt_endpoint = (!stt.is_empty()).then_some(stt);
                         if !hk.is_empty() {
                             cfg.hotkey = hk;
@@ -455,7 +538,7 @@ pub fn show() -> Result<()> {
     unsafe { RegisterClassW(&wc) };
 
     let w = 492;
-    let h = 486;
+    let h = 562;
     let sx = unsafe { GetSystemMetrics(SM_CXSCREEN) };
     let sy = unsafe { GetSystemMetrics(SM_CYSCREEN) };
     let hwnd = unsafe {
