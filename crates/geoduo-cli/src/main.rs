@@ -51,6 +51,9 @@ enum Command {
         /// Print actions without touching the desktop (default).
         #[arg(long)]
         dry_run: bool,
+        /// Coach mode: narrate and speak steps without clicking or typing.
+        #[arg(long)]
+        guide: bool,
         /// Actually dispatch approved actions to the OS.
         #[arg(long)]
         live: bool,
@@ -192,11 +195,14 @@ fn main() -> Result<()> {
         Command::Run {
             request,
             dry_run,
+            guide,
             live,
             allow_confirm,
         } => {
-            let mode = if live && !dry_run {
+            let mode = if live && !dry_run && !guide {
                 ExecutionMode::Live
+            } else if guide && !dry_run {
+                ExecutionMode::Guide
             } else {
                 ExecutionMode::DryRun
             };
@@ -418,10 +424,10 @@ fn run(request: &str, mode: ExecutionMode, allow_confirm: bool) -> Result<()> {
     let mut loop_ = AgentLoop::new(cfg, gate, mode)?;
     println!(
         "mode:   {}",
-        if mode == ExecutionMode::Live {
-            "live"
-        } else {
-            "dry-run"
+        match mode {
+            ExecutionMode::Live => "live (drive)",
+            ExecutionMode::Guide => "guide (coach)",
+            ExecutionMode::DryRun => "dry-run (preview)",
         }
     );
     println!("actions (dispatched as each line arrives):");

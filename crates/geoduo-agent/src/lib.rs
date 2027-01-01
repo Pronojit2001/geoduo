@@ -30,6 +30,8 @@ use std::time::Instant;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExecutionMode {
     DryRun,
+    /// Coach mode: narrates each step without injecting OS mouse/keyboard input.
+    Guide,
     Live,
 }
 
@@ -455,7 +457,7 @@ impl AgentLoop {
                     || actions.len() == before_count
                     || steering.is_cancelled()
                     || record.outcome == "stopped"
-                    || mode == ExecutionMode::DryRun
+                    || matches!(mode, ExecutionMode::DryRun | ExecutionMode::Guide)
                 {
                     break;
                 }
@@ -482,6 +484,7 @@ impl AgentLoop {
         }
         if let Some(store) = &self.traces {
             let _ = store.append(&record);
+            append_session_log(&record, mode);
             if mode == ExecutionMode::Live
                 && let Ok(path) = Config::undo_path()
             {
@@ -667,6 +670,35 @@ fn load_memory_hint() -> Option<String> {
     Some(trimmed.chars().take(600).collect())
 }
 
+fn append_session_log(record: &RunRecord, mode: ExecutionMode) {
+    let Ok(dir) = Config::dir().map(|d| d.join("memory")) else {
+        return;
+    };
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join("session-log.md");
+    let mode_str = match mode {
+        ExecutionMode::DryRun => "preview",
+        ExecutionMode::Guide => "guide",
+        ExecutionMode::Live => "drive",
+    };
+    let line = format!(
+        "- [{}] ({mode_str}, {}, {} steps) `{}` → {}\n",
+        record.started_at.format("%Y-%m-%d %H:%M:%S"),
+        record.source,
+        record.actions.len(),
+        record.request.replace('\n', " "),
+        record.outcome
+    );
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let _ = f.write_all(line.as_bytes());
+    }
+}
+
 fn dispatch_action(
     gate: &SafetyGate,
     journal: &mut UndoJournal,
@@ -684,10 +716,12 @@ fn dispatch_action(
     if record_undo && matches!(decision, Decision::AllowAndRecord) && mode == ExecutionMode::Live {
         journal.record(action.clone());
     }
-    if let (ExecutionMode::Live, Action::Say { text }, Some(tts)) = (mode, action, tts) {
+    if let (ExecutionMode::Live | ExecutionMode::Guide, Action::Say { text }, Some(tts)) =
+        (mode, action, tts)
+    {
         tts.speak(text, true)?;
     }
-    if mode == ExecutionMode::DryRun {
+    if matches!(mode, ExecutionMode::DryRun | ExecutionMode::Guide) {
         return Ok(());
     }
     execute_os(os, action)

@@ -27,14 +27,14 @@ pub fn launch() -> Result<()> {
     };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::WindowsAndMessaging::{
-        BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, BS_PUSHBUTTON, CreateWindowExW, DefWindowProcW,
-        DispatchMessageW, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, GetClientRect,
-        GetDlgItem, GetMessageW, GetSystemMetrics, GetWindowTextLengthW, GetWindowTextW, HMENU,
-        KillTimer, LoadIconW, MSG, PostQuitMessage, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN,
-        SW_SHOW, SendMessageW, SetTimer, SetWindowTextW, ShowWindow, TranslateMessage,
-        WINDOW_STYLE, WM_COMMAND, WM_CREATE, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DESTROY,
-        WM_PAINT, WM_TIMER, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_MINIMIZEBOX,
-        WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+        BS_PUSHBUTTON, CreateWindowExW, DefWindowProcW, DispatchMessageW, ES_AUTOHSCROLL,
+        ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, GetClientRect, GetDlgItem, GetMessageW,
+        GetSystemMetrics, GetWindowTextLengthW, GetWindowTextW, HMENU, KillTimer, LoadIconW, MSG,
+        PostQuitMessage, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN, SW_SHOW, SendMessageW, SetTimer,
+        SetWindowTextW, ShowWindow, TranslateMessage, WINDOW_STYLE, WM_COMMAND, WM_CREATE,
+        WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DESTROY, WM_PAINT, WM_TIMER, WNDCLASSW, WS_BORDER,
+        WS_CAPTION, WS_CHILD, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+        WS_VSCROLL,
     };
     use windows::core::PCWSTR;
 
@@ -58,6 +58,8 @@ pub fn launch() -> Result<()> {
         navy_brush: isize,
         dark_brush: isize,
         hinstance: isize,
+        /// 0 = Preview (DryRun), 1 = Guide (Coach + Voice), 2 = Drive (Live)
+        mode_idx: u8,
     }
 
     static STATE: OnceLock<Mutex<AppState>> = OnceLock::new();
@@ -112,11 +114,25 @@ pub fn launch() -> Result<()> {
         }
     }
 
-    fn is_live_checked(hwnd: HWND) -> bool {
-        let Ok(chk) = (unsafe { GetDlgItem(hwnd, ID_LIVE_CHK as i32) }) else {
-            return false;
-        };
-        unsafe { SendMessageW(chk, BM_GETCHECK, WPARAM(0), LPARAM(0)).0 == 1 }
+    fn current_mode() -> (ExecutionMode, &'static str) {
+        let idx = STATE
+            .get()
+            .and_then(|m| m.lock().ok())
+            .map(|s| s.mode_idx)
+            .unwrap_or(0);
+        match idx {
+            1 => (ExecutionMode::Guide, "guide"),
+            2 => (ExecutionMode::Live, "drive"),
+            _ => (ExecutionMode::DryRun, "preview"),
+        }
+    }
+
+    fn mode_button_label(idx: u8) -> &'static str {
+        match idx {
+            1 => "Mode: Guide (Speaks steps)",
+            2 => "Mode: Drive (Acts live)",
+            _ => "Mode: Preview (Safe)",
+        }
     }
 
     fn run_command_text(hwnd: HWND, request: &str) {
@@ -128,16 +144,7 @@ pub fn launch() -> Result<()> {
             );
             return;
         }
-        let mode = if is_live_checked(hwnd) {
-            ExecutionMode::Live
-        } else {
-            ExecutionMode::DryRun
-        };
-        let mode_label = if mode == ExecutionMode::Live {
-            "live"
-        } else {
-            "dry-run"
-        };
+        let (mode, mode_label) = current_mode();
         append_log(hwnd, &format!("> [{mode_label}] {request}"));
         let cfg = match Config::load() {
             Ok(c) => c,
@@ -146,9 +153,16 @@ pub fn launch() -> Result<()> {
                 return;
             }
         };
+        let speak = cfg.speak_replies;
         let gate = SafetyGate::new(cfg.clone(), Box::new(GuiConfirm));
         let mut agent = match AgentLoop::new(cfg, gate, mode) {
-            Ok(a) => a,
+            Ok(a) => {
+                if speak {
+                    a.with_tts(Arc::new(geoduo_voice::WinSapiTts::new()))
+                } else {
+                    a
+                }
+            }
             Err(e) => {
                 append_log(hwnd, &format!("  [error] agent: {e}"));
                 return;
@@ -162,6 +176,11 @@ pub fn launch() -> Result<()> {
                 } else {
                     for (i, l) in lines.iter().enumerate() {
                         append_log(hwnd, &format!("  {}. {l}", i + 1));
+                    }
+                    if mode == ExecutionMode::Guide && speak {
+                        let tts = geoduo_voice::WinSapiTts::new();
+                        let summary = format!("Next step: {}", lines[0]);
+                        let _ = geoduo_voice::TextToSpeech::speak(&tts, &summary, true);
                     }
                 }
                 append_log(
@@ -268,17 +287,17 @@ pub fn launch() -> Result<()> {
                     }
                 }
 
-                // Live mode checkbox + quick-try chips on the same row
-                if let Ok(chk) = unsafe {
+                // 3-mode cycle button (Preview -> Guide -> Drive) + quick-try chips
+                if let Ok(mbtn) = unsafe {
                     CreateWindowExW(
                         Default::default(),
                         PCWSTR(to_wide("BUTTON").as_ptr()),
-                        PCWSTR(to_wide("Live Mode (asks before risky steps)").as_ptr()),
-                        WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_AUTOCHECKBOX as u32),
+                        PCWSTR(to_wide(mode_button_label(0)).as_ptr()),
+                        WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_PUSHBUTTON as u32),
                         24,
-                        132,
-                        280,
-                        24,
+                        131,
+                        276,
+                        26,
                         hwnd,
                         HMENU(ID_LIVE_CHK as *mut _),
                         hinst,
@@ -286,9 +305,8 @@ pub fn launch() -> Result<()> {
                     )
                 } {
                     unsafe {
-                        let _ = SendMessageW(chk, BM_SETCHECK, WPARAM(0), LPARAM(0));
                         let _ = SendMessageW(
-                            chk,
+                            mbtn,
                             windows::Win32::UI::WindowsAndMessaging::WM_SETFONT,
                             WPARAM(font.0 as usize),
                             LPARAM(1),
@@ -701,6 +719,21 @@ pub fn launch() -> Result<()> {
             }
             WM_COMMAND => {
                 match wparam.0 & 0xFFFF {
+                    ID_LIVE_CHK => {
+                        let next_idx = if let Some(lock) = STATE.get()
+                            && let Ok(mut st) = lock.lock()
+                        {
+                            st.mode_idx = (st.mode_idx + 1) % 3;
+                            st.mode_idx
+                        } else {
+                            0
+                        };
+                        if let Ok(btn) = unsafe { GetDlgItem(hwnd, ID_LIVE_CHK as i32) } {
+                            let label = to_wide(mode_button_label(next_idx));
+                            let _ = unsafe { SetWindowTextW(btn, PCWSTR(label.as_ptr())) };
+                        }
+                        append_log(hwnd, &format!("[mode] {}", mode_button_label(next_idx)));
+                    }
                     ID_RUN => {
                         let req = get_control_text(hwnd, ID_INPUT);
                         run_command_text(hwnd, &req);
@@ -718,11 +751,7 @@ pub fn launch() -> Result<()> {
                     }
                     ID_UNDO => {
                         let cfg = Config::load().unwrap_or_default();
-                        let mode = if is_live_checked(hwnd) {
-                            ExecutionMode::Live
-                        } else {
-                            ExecutionMode::DryRun
-                        };
+                        let (mode, _) = current_mode();
                         let gate = SafetyGate::new(cfg.clone(), Box::new(GuiConfirm));
                         match AgentLoop::new(cfg, gate, mode).and_then(|mut a| a.undo_last(mode)) {
                             Ok(Some(cap)) => append_log(hwnd, &format!("[undo] {cap}")),
@@ -805,6 +834,7 @@ pub fn launch() -> Result<()> {
             navy_brush: navy_brush.0 as isize,
             dark_brush: dark_brush.0 as isize,
             hinstance: hinstance.0 as isize,
+            mode_idx: 0,
         })
     });
 

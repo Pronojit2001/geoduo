@@ -44,8 +44,9 @@ pub fn show() -> Result<()> {
     const ID_HOTKEY: usize = 3014;
     const ID_CONFIRM: usize = 3015;
     const ID_FAST: usize = 3016;
-    const ID_SAVE: usize = 3017;
-    const ID_CANCEL: usize = 3018;
+    const ID_SPEAK: usize = 3017;
+    const ID_SAVE: usize = 3018;
+    const ID_CANCEL: usize = 3019;
 
     struct State {
         hinstance: isize,
@@ -328,7 +329,8 @@ pub fn show() -> Result<()> {
 
                 for (id, text, y) in [
                     (ID_CONFIRM, "Ask me before risky actions (Recommended)", 412),
-                    (ID_FAST, "Fast mode (skip slow thinking delay)", 440),
+                    (ID_FAST, "Fast mode (skip slow thinking delay)", 438),
+                    (ID_SPEAK, "Speak replies aloud (offline Windows voice)", 464),
                 ] {
                     if let Ok(chk) = unsafe {
                         CreateWindowExW(
@@ -355,8 +357,8 @@ pub fn show() -> Result<()> {
                     }
                 }
 
-                make_btn(hwnd, hinst, f, ID_SAVE, "Save Settings", 224, 478, 120, 32);
-                make_btn(hwnd, hinst, f, ID_CANCEL, "Cancel", 354, 478, 100, 32);
+                make_btn(hwnd, hinst, f, ID_SAVE, "Save Settings", 224, 502, 120, 32);
+                make_btn(hwnd, hinst, f, ID_CANCEL, "Cancel", 354, 502, 100, 32);
 
                 let cfg = Config::load().unwrap_or_default();
                 set_text(
@@ -374,6 +376,7 @@ pub fn show() -> Result<()> {
                 set_text(hwnd, ID_HOTKEY, &cfg.hotkey);
                 set_checked(hwnd, ID_CONFIRM, cfg.confirm_irreversible);
                 set_checked(hwnd, ID_FAST, cfg.no_think);
+                set_checked(hwnd, ID_SPEAK, cfg.speak_replies);
                 LRESULT(0)
             }
             WM_PAINT => {
@@ -483,6 +486,7 @@ pub fn show() -> Result<()> {
                         }
                         cfg.confirm_irreversible = is_checked(hwnd, ID_CONFIRM);
                         cfg.no_think = is_checked(hwnd, ID_FAST);
+                        cfg.speak_replies = is_checked(hwnd, ID_SPEAK);
                         let msg = match cfg.save() {
                             Ok(()) => "Settings saved! Your changes are active right away.",
                             Err(e) => {
@@ -548,7 +552,7 @@ pub fn show() -> Result<()> {
     unsafe { RegisterClassW(&wc) };
 
     let w = 492;
-    let h = 562;
+    let h = 588;
     let sx = unsafe { GetSystemMetrics(SM_CXSCREEN) };
     let sy = unsafe { GetSystemMetrics(SM_CYSCREEN) };
     let hwnd = unsafe {

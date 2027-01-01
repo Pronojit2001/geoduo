@@ -35,6 +35,9 @@ pub struct Config {
     pub fallback_endpoint: Option<String>,
     #[serde(default)]
     pub fallback_model: Option<String>,
+    /// Speak `say` replies aloud using offline Windows SAPI TTS (full-duplex voice out).
+    #[serde(default = "default_true")]
+    pub speak_replies: bool,
     /// Disable reasoning/thinking tokens where the provider supports it (fast preset).
     #[serde(default = "default_true")]
     pub no_think: bool,
@@ -85,6 +88,7 @@ impl Default for Config {
             stt_model: None,
             fallback_endpoint: None,
             fallback_model: None,
+            speak_replies: true,
             no_think: true,
             max_steps: 8,
             max_provider_calls: None,
