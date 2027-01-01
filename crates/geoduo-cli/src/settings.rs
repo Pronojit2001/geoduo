@@ -221,14 +221,33 @@ pub fn show() -> Result<()> {
                 };
                 let f = font.0 as isize;
 
-                make_label(hwnd, hinst, f, "1-Click Setup Presets:", 24, 16, 260);
+                make_label(
+                    hwnd,
+                    hinst,
+                    f,
+                    "1-Click AI & Voice Setup Presets:",
+                    24,
+                    16,
+                    300,
+                );
+                make_btn(
+                    hwnd,
+                    hinst,
+                    f,
+                    ID_PRESET_GEMINI,
+                    "Gemini (Default)",
+                    24,
+                    40,
+                    136,
+                    28,
+                );
                 make_btn(
                     hwnd,
                     hinst,
                     f,
                     ID_PRESET_OLLAMA,
                     "Ollama (Free)",
-                    24,
+                    170,
                     40,
                     136,
                     28,
@@ -239,17 +258,6 @@ pub fn show() -> Result<()> {
                     f,
                     ID_PRESET_LMSTUDIO,
                     "LM Studio",
-                    170,
-                    40,
-                    136,
-                    28,
-                );
-                make_btn(
-                    hwnd,
-                    hinst,
-                    f,
-                    ID_PRESET_GEMINI,
-                    "Gemini (Free)",
                     316,
                     40,
                     138,
@@ -517,13 +525,15 @@ pub fn show() -> Result<()> {
     }
 
     let hinstance = unsafe { GetModuleHandleW(None)? };
-    let bg_brush: HBRUSH = unsafe { CreateSolidBrush(COLORREF(0x00542B14)) };
-    let edit_brush: HBRUSH = unsafe { CreateSolidBrush(COLORREF(0x0024120A)) };
-    let _ = STATE.set(Mutex::new(State {
-        hinstance: hinstance.0 as isize,
-        bg_brush: bg_brush.0 as isize,
-        edit_brush: edit_brush.0 as isize,
-    }));
+    let _ = STATE.get_or_init(|| {
+        let bg_brush: HBRUSH = unsafe { CreateSolidBrush(COLORREF(0x00542B14)) };
+        let edit_brush: HBRUSH = unsafe { CreateSolidBrush(COLORREF(0x0024120A)) };
+        Mutex::new(State {
+            hinstance: hinstance.0 as isize,
+            bg_brush: bg_brush.0 as isize,
+            edit_brush: edit_brush.0 as isize,
+        })
+    });
 
     let cls = to_wide("GeoDUOSettingsClass");
     let title = to_wide("GeoDUO Settings");
@@ -564,8 +574,6 @@ pub fn show() -> Result<()> {
         let _ = unsafe { TranslateMessage(&msg) };
         unsafe { DispatchMessageW(&msg) };
     }
-    let _ = unsafe { DeleteObject(bg_brush) };
-    let _ = unsafe { DeleteObject(edit_brush) };
     Ok(())
 }
 

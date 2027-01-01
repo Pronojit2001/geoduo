@@ -448,7 +448,7 @@ pub fn launch() -> Result<()> {
                 unsafe { FillRect(hdc, &stripe, sbrush) };
                 let _ = unsafe { DeleteObject(sbrush) };
 
-                // Skydive-style moving rotating dual-wing emblem
+                // Animated Skydive-style moving rotating dual-wing emblem
                 let f = STATE
                     .get()
                     .and_then(|m| m.lock().ok())
@@ -498,6 +498,60 @@ pub fn launch() -> Result<()> {
                 unsafe { SelectObject(hdc, old_brush) };
                 let _ = unsafe { DeleteObject(sage_pen) };
                 let _ = unsafe { DeleteObject(white_pen) };
+
+                // Header right-side active provider badge (Gemini / Ollama / Demo)
+                let cfg_now = Config::load().unwrap_or_default();
+                let badge_text = match (&cfg_now.provider_model, &cfg_now.provider_endpoint) {
+                    (Some(m), Some(ep)) if ep.contains("googleapis") => format!("Gemini  •  {m}"),
+                    (Some(m), Some(ep)) if ep.contains("11434") => format!("Ollama  •  {m}"),
+                    (Some(m), Some(ep)) if ep.contains("groq") => format!("Groq  •  {m}"),
+                    (Some(m), Some(_)) => m.clone(),
+                    _ => "Instant Mode".into(),
+                };
+                let pill_rect = RECT {
+                    left: rect.right - 216,
+                    top: 22,
+                    right: rect.right - 20,
+                    bottom: 52,
+                };
+                let pill_bg = unsafe { CreateSolidBrush(COLORREF(0x003D6E2E)) };
+                unsafe { FillRect(hdc, &pill_rect, pill_bg) };
+                let _ = unsafe { DeleteObject(pill_bg) };
+                let pill_font = unsafe {
+                    CreateFontW(
+                        14,
+                        0,
+                        0,
+                        0,
+                        600,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        5,
+                        0,
+                        PCWSTR(to_wide("Segoe UI").as_ptr()),
+                    )
+                };
+                let old_pf = unsafe { SelectObject(hdc, pill_font) };
+                unsafe { SetBkMode(hdc, TRANSPARENT) };
+                unsafe { SetTextColor(hdc, COLORREF(0x00FFFFFF)) };
+                let mut pr = pill_rect;
+                let mut badge_w: Vec<u16> = OsStr::new(&badge_text).encode_wide().collect();
+                unsafe {
+                    DrawTextW(
+                        hdc,
+                        &mut badge_w,
+                        &mut pr,
+                        windows::Win32::Graphics::Gdi::DT_CENTER
+                            | windows::Win32::Graphics::Gdi::DT_VCENTER
+                            | windows::Win32::Graphics::Gdi::DT_SINGLELINE,
+                    )
+                };
+                unsafe { SelectObject(hdc, old_pf) };
+                let _ = unsafe { DeleteObject(pill_font) };
 
                 // Header title
                 let font_big = unsafe {
@@ -720,8 +774,10 @@ pub fn launch() -> Result<()> {
                         append_log(hwnd, "[hud] launched moving floating HUD (4s)");
                     }
                     ID_SETTINGS => {
-                        std::thread::spawn(|| {
+                        let hwnd_raw = hwnd.0 as isize;
+                        std::thread::spawn(move || {
                             let _ = crate::settings::show();
+                            let _ = unsafe { InvalidateRect(HWND(hwnd_raw as *mut _), None, true) };
                         });
                         append_log(hwnd, "[settings] opened Settings window");
                     }
@@ -739,15 +795,17 @@ pub fn launch() -> Result<()> {
     }
 
     let hinstance = unsafe { GetModuleHandleW(None)? };
-    let navy_brush: HBRUSH = unsafe { CreateSolidBrush(COLORREF(0x00341A0C)) };
-    let dark_brush: HBRUSH = unsafe { CreateSolidBrush(COLORREF(0x0024120A)) };
-    let _ = STATE.set(Mutex::new(AppState {
-        frame: 0,
-        log: String::new(),
-        navy_brush: navy_brush.0 as isize,
-        dark_brush: dark_brush.0 as isize,
-        hinstance: hinstance.0 as isize,
-    }));
+    let _ = STATE.get_or_init(|| {
+        let navy_brush: HBRUSH = unsafe { CreateSolidBrush(COLORREF(0x00341A0C)) };
+        let dark_brush: HBRUSH = unsafe { CreateSolidBrush(COLORREF(0x0024120A)) };
+        Mutex::new(AppState {
+            frame: 0,
+            log: String::new(),
+            navy_brush: navy_brush.0 as isize,
+            dark_brush: dark_brush.0 as isize,
+            hinstance: hinstance.0 as isize,
+        })
+    });
 
     let class_name = to_wide("GeoDUODesktopAppClass");
     let title = to_wide("GeoDUO by Geodemia");
@@ -796,8 +854,6 @@ pub fn launch() -> Result<()> {
         let _ = unsafe { TranslateMessage(&msg) };
         unsafe { DispatchMessageW(&msg) };
     }
-    let _ = unsafe { DeleteObject(navy_brush) };
-    let _ = unsafe { DeleteObject(dark_brush) };
     Ok(())
 }
 
