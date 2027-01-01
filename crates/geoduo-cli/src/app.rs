@@ -10,6 +10,7 @@ use anyhow::Result;
 
 #[cfg(windows)]
 pub fn launch() -> Result<()> {
+    let _ = crate::welcome::maybe_show();
     use geoduo_agent::{AgentLoop, ExecutionMode};
     use geoduo_core::Config;
     use geoduo_os::OsBackend;

@@ -4,6 +4,7 @@ mod mcp;
 mod settings;
 mod tray;
 mod voice_setup;
+mod welcome;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
@@ -130,6 +131,8 @@ enum Command {
         #[arg(long, default_value_t = 0)]
         seconds: u64,
     },
+    /// Open the first-time setup / onboarding wizard.
+    Welcome,
     /// Open the native GUI Settings window (Ollama, LM Studio, OpenAI, voice, hotkey).
     Settings,
     /// Run the GeoDUO system tray icon (HUD, Settings, Confirm dialog, Exit).
@@ -253,6 +256,7 @@ fn main() -> Result<()> {
                 .unwrap_or_else(|_| "demo".into());
             hud::show(&cfg.hotkey, &provider, seconds)
         }
+        Command::Welcome => welcome::show(),
         Command::Settings => settings::show(),
         Command::Tray => {
             let cfg = Config::load()?;
