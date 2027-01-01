@@ -10,10 +10,12 @@ use serde::{Deserialize, Serialize};
 /// Default microphone PCM format: 16 kHz, mono, 16-bit signed little-endian.
 pub const PCM_SAMPLE_RATE: u32 = 16_000;
 
+pub mod gemini_stt;
 pub mod whisper;
 #[cfg(windows)]
 mod windows_audio;
 
+pub use gemini_stt::{GeminiAsr, base64_encode};
 pub use whisper::{AsrConfig, PcmSource, VadEvent, VadSegmenter, WhisperAsr, encode_wav_pcm16};
 #[cfg(windows)]
 pub use windows_audio::{WinMic, WinSapiTts};

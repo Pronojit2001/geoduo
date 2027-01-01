@@ -17,7 +17,7 @@ pub fn launch() -> Result<()> {
     use geoduo_os::OsBackend;
     use geoduo_providers::active_provider;
     use geoduo_safety::{Confirmation, SafetyGate};
-    use geoduo_voice::{AsrConfig, StreamingAsr, WhisperAsr, WinMic};
+    use geoduo_voice::{AsrConfig, GeminiAsr, StreamingAsr, WhisperAsr, WinMic};
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -272,19 +272,38 @@ pub fn launch() -> Result<()> {
             return;
         }
         let cfg = Config::load().unwrap_or_default();
-        let Some(endpoint) = cfg.stt_endpoint.clone().filter(|s| !s.trim().is_empty()) else {
-            append_log(
-                hwnd,
-                "[voice] No Voice Server set yet. Click Settings → Voice Server Address (or run `geoduo voice-setup --download`).",
-            );
-            return;
-        };
+        let stt_endpoint = cfg.stt_endpoint.clone().filter(|s| !s.trim().is_empty());
         let api_key = std::env::var("GEODUO_STT_API_KEY")
             .ok()
             .or_else(|| std::env::var("GEODUO_API_KEY").ok())
             .or_else(|| std::env::var("OPENAI_API_KEY").ok())
-            .or_else(|| cfg.provider_api_key.clone());
-        let model = cfg.stt_model.clone().unwrap_or_else(|| "whisper-1".into());
+            .or_else(|| {
+                cfg.provider_api_key
+                    .clone()
+                    .filter(|s| !s.trim().is_empty())
+            });
+        let is_gemini = cfg
+            .provider_endpoint
+            .as_deref()
+            .is_some_and(|e| e.contains("googleapis"));
+
+        let mut asr: Box<dyn StreamingAsr> = if let Some(endpoint) = stt_endpoint {
+            let model = cfg.stt_model.clone().unwrap_or_else(|| "whisper-1".into());
+            let asr_cfg = AsrConfig::new(endpoint, model, api_key);
+            Box::new(WhisperAsr::new(WinMic::new(), asr_cfg))
+        } else if is_gemini && let Some(key) = api_key {
+            let model = cfg
+                .provider_model
+                .clone()
+                .unwrap_or_else(|| "gemini-3.5-flash-lite".into());
+            Box::new(GeminiAsr::new(WinMic::new(), key, model))
+        } else {
+            append_log(
+                hwnd,
+                "[voice] Add a Gemini API key in Settings (or set a Whisper Voice Server) to enable live voice.",
+            );
+            return;
+        };
 
         VOICE_STOP.store(false, Ordering::Release);
         if let Some(lock) = STATE.get()
@@ -298,44 +317,49 @@ pub fn launch() -> Result<()> {
         let hwnd_raw = hwnd.0 as isize;
         append_log(
             hwnd,
-            "[voice] Listening on microphone... speak a command (click Stop Voice to stop).",
+            if is_gemini && cfg.stt_endpoint.is_none() {
+                "[voice] Listening via Gemini Voice... speak any command (click Stop Voice to stop)."
+            } else {
+                "[voice] Listening on microphone... speak any command (click Stop Voice to stop)."
+            },
         );
 
         std::thread::spawn(move || {
-            let asr_cfg = AsrConfig::new(endpoint, model, api_key);
-            let mic = WinMic::new();
-            let mut asr = WhisperAsr::new(mic, asr_cfg);
             if let Err(e) = asr.start() {
                 post_log(hwnd_raw, format!("[voice error] could not start mic: {e}"));
             } else {
                 while !VOICE_STOP.load(Ordering::Acquire) {
-                    if let Ok(Some(transcript)) = asr.poll_final() {
-                        let t = transcript.trim().to_string();
-                        if !t.is_empty() {
-                            post_log(hwnd_raw, format!("[heard] {t}"));
-                            let (mode, _) = current_mode();
-                            let speak = cfg.speak_replies;
-                            let gate = SafetyGate::new(cfg.clone(), Box::new(GuiConfirm));
-                            if let Ok(agent) = AgentLoop::new(cfg.clone(), gate, mode) {
-                                let mut agent = if speak {
-                                    agent.with_tts(Arc::new(geoduo_voice::WinSapiTts::new()))
-                                } else {
-                                    agent
-                                };
-                                match agent.run_streaming(&t, mode, |a| {
-                                    post_log(hwnd_raw, format!("  -> {a}"));
-                                }) {
-                                    Ok(out) => post_log(
-                                        hwnd_raw,
-                                        format!(
-                                            "  done ({}) via {}",
-                                            out.record.outcome, out.source
+                    match asr.poll_final() {
+                        Ok(Some(transcript)) => {
+                            let t = transcript.trim().to_string();
+                            if !t.is_empty() {
+                                post_log(hwnd_raw, format!("[heard] {t}"));
+                                let (mode, _) = current_mode();
+                                let speak = cfg.speak_replies;
+                                let gate = SafetyGate::new(cfg.clone(), Box::new(GuiConfirm));
+                                if let Ok(agent) = AgentLoop::new(cfg.clone(), gate, mode) {
+                                    let mut agent = if speak {
+                                        agent.with_tts(Arc::new(geoduo_voice::WinSapiTts::new()))
+                                    } else {
+                                        agent
+                                    };
+                                    match agent.run_streaming(&t, mode, |a| {
+                                        post_log(hwnd_raw, format!("  -> {a}"));
+                                    }) {
+                                        Ok(out) => post_log(
+                                            hwnd_raw,
+                                            format!(
+                                                "  done ({}) via {}",
+                                                out.record.outcome, out.source
+                                            ),
                                         ),
-                                    ),
-                                    Err(e) => post_log(hwnd_raw, format!("  [error] {e}")),
+                                        Err(e) => post_log(hwnd_raw, format!("  [error] {e}")),
+                                    }
                                 }
                             }
                         }
+                        Ok(None) => {}
+                        Err(e) => post_log(hwnd_raw, format!("[voice error] {e}")),
                     }
                     std::thread::sleep(std::time::Duration::from_millis(60));
                 }
