@@ -13,8 +13,8 @@ serde.workspace = true
 serde_json.workspace = true
 reqwest.workspace = true
 futures.workspace = true
+tokio.workspace = true
 tracing.workspace = true
 geoduo-core.workspace = true
 
 [dev-dependencies]
-tokio.workspace = true

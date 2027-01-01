@@ -354,17 +354,13 @@ fn doctor() -> Result<()> {
         ),
         Err(e) => println!("  provider:      unavailable ({e})"),
     }
-    println!("  local models:");
-    for (label, port) in [
-        ("Ollama", 11434u16),
-        ("LM Studio", 1234u16),
-        ("Whisper server", 8080u16),
-    ] {
-        let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
-        let found = std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(200)).is_ok();
+    println!("  discovered providers & CLIs:");
+    for item in geoduo_providers::discover_all() {
         println!(
-            "    - {label} (127.0.0.1:{port}): {}",
-            if found { "detected" } else { "not running" }
+            "    - {} ({}): {}",
+            item.name,
+            item.kind,
+            if item.ready { "READY" } else { "not found" }
         );
     }
     println!("  traces:        {}", Config::traces_dir()?.display());

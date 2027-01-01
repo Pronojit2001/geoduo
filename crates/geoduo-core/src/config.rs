@@ -38,6 +38,9 @@ pub struct Config {
     /// Disable reasoning/thinking tokens where the provider supports it (fast preset).
     #[serde(default = "default_true")]
     pub no_think: bool,
+    /// Maximum observe → act → settle steps per multi-step task.
+    #[serde(default = "default_max_steps")]
+    pub max_steps: usize,
     /// Per-session cap on remote provider calls (None = unlimited).
     #[serde(default)]
     pub max_provider_calls: Option<usize>,
@@ -52,6 +55,10 @@ fn default_true() -> bool {
 
 fn default_assistive_radius() -> i32 {
     12
+}
+
+fn default_max_steps() -> usize {
+    8
 }
 
 impl Default for Config {
@@ -79,6 +86,7 @@ impl Default for Config {
             fallback_endpoint: None,
             fallback_model: None,
             no_think: true,
+            max_steps: 8,
             max_provider_calls: None,
             assistive_pointer_radius_px: 12,
         }

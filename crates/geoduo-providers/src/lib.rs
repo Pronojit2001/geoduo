@@ -4,6 +4,9 @@
 //! OpenAI-compatible endpoints). `geoduo-agent` dispatches each completed action
 //! line immediately, without waiting for the full model response.
 
+pub mod discovery;
+pub use discovery::{CliProvider, DiscoveredItem, discover_all};
+
 use anyhow::{Context, Result};
 use futures::{Stream, StreamExt};
 use geoduo_core::{Action, Config};
@@ -11,14 +14,16 @@ use serde::{Deserialize, Serialize};
 use std::pin::Pin;
 
 pub const ACTION_SYSTEM_PROMPT: &str = "\
-You are GeoDUO, a real-time desktop computer-use agent.
-Emit ONE atomic action per line from this exact grammar, and nothing else:
+You are GeoDUO, a real-time multi-step desktop computer-use agent for Windows.
+You run in a closed observe → act → settle loop until you emit `done \"summary\"`.
+Emit 1-3 atomic actions per turn (ONE per line, no prose, no markdown fences):
 click X Y | double X Y | right X Y | drag X1 Y1 X2 Y2 | scroll DX DY
 type \"text\" | press combo | hold combo | release combo | invoke #ID
 wait MS | open TARGET | next_tab | prev_tab | close_tab | volume PERCENT
 say \"short spoken reply\" | label \"short HUD caption\" | done \"summary\"
-Never emit destructive actions (send, pay, delete, install) without the user's confirmation.
-Coordinates are physical screen pixels. Stop as soon as the task is complete.";
+Prefer `invoke #ID` when a control has an #id in the UIA tree.
+Do NOT emit `done` until the screen actually shows the goal is complete.
+Never emit destructive actions (send, pay, delete, install) without confirmation.";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProviderInfo {
@@ -379,10 +384,13 @@ fn async_stream_failover<'a>(
 }
 
 /// Selects the configured provider (with optional failover + budget cap),
-/// falling back to `DemoProvider` offline.
+/// then checks for an already-installed BYOS CLI (`codex` / `claude`),
+/// and finally falls back to `DemoProvider` offline.
 pub fn active_provider(cfg: &Config) -> Result<Box<dyn Provider>> {
     let primary: Box<dyn Provider> = if let Some(p) = OpenAiCompatible::from_config(cfg)? {
         Box::new(p)
+    } else if let Some(cli) = CliProvider::auto_detect() {
+        Box::new(cli)
     } else {
         Box::new(DemoProvider)
     };

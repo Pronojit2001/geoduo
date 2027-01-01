@@ -341,80 +341,117 @@ impl AgentLoop {
             )?;
         } else {
             record.source = self.provider.info().name.clone();
-            let t1 = Instant::now();
-            let context = self.observe();
-            record.spans.push(Span {
-                name: "observe".into(),
-                start_ms: t1.duration_since(start).as_millis(),
-                duration_ms: t1.elapsed().as_millis(),
-                detail: Some("change-gated screen + UIA delta".into()),
-            });
-
-            let stream_start = Instant::now();
+            let max_steps = self.cfg.max_steps.max(1);
             let rt = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()?;
-            let mut line_buf = String::new();
-            let mut provider_span = Span {
-                name: "provider-stream".into(),
-                start_ms: stream_start.duration_since(start).as_millis(),
-                duration_ms: 0,
-                detail: None,
-            };
 
-            rt.block_on(async {
-                let stream = self.provider.stream_text(request, &context);
-                futures::pin_mut!(stream);
-                while let Some(chunk) = stream.next().await {
-                    let chunk = chunk?;
-                    line_buf.push_str(&chunk);
-                    while let Some(pos) = line_buf.find('\n') {
-                        let line: String = line_buf.drain(..=pos).collect();
-                        let stopped = handle_stream_line(
-                            &line,
-                            &self.gate,
-                            &mut self.journal,
-                            &self.os,
-                            &self.arbiter,
-                            &steering,
-                            self.interrupt.tts.as_deref(),
-                            mode,
-                            &mut record,
-                            &mut actions,
-                            start,
-                            &mut first_action_ms,
-                            &mut *on_action,
-                        )?;
-                        if stopped {
+            for step in 1..=max_steps {
+                if steering.is_cancelled() || self.interrupt.was_preempted() {
+                    record.outcome = "stopped".into();
+                    break;
+                }
+                let t1 = Instant::now();
+                let mut context = self.observe();
+                if !actions.is_empty() {
+                    context.push_str(&format!(
+                        "\n\nStep {step}/{max_steps}. Actions already executed:\n- {}",
+                        actions.join("\n- ")
+                    ));
+                }
+                record.spans.push(Span {
+                    name: format!("observe-{step}"),
+                    start_ms: t1.duration_since(start).as_millis(),
+                    duration_ms: t1.elapsed().as_millis(),
+                    detail: Some("change-gated screen + UIA delta".into()),
+                });
+
+                let before_count = actions.len();
+                let stream_start = Instant::now();
+                let mut line_buf = String::new();
+                let mut finished = false;
+                let mut provider_span = Span {
+                    name: format!("provider-stream-{step}"),
+                    start_ms: stream_start.duration_since(start).as_millis(),
+                    duration_ms: 0,
+                    detail: None,
+                };
+
+                rt.block_on(async {
+                    let stream = self.provider.stream_text(request, &context);
+                    futures::pin_mut!(stream);
+                    while let Some(chunk) = stream.next().await {
+                        let chunk = chunk?;
+                        line_buf.push_str(&chunk);
+                        while let Some(pos) = line_buf.find('\n') {
+                            let line: String = line_buf.drain(..=pos).collect();
+                            let stopped = handle_stream_line(
+                                &line,
+                                &self.gate,
+                                &mut self.journal,
+                                &self.os,
+                                &self.arbiter,
+                                &steering,
+                                self.interrupt.tts.as_deref(),
+                                mode,
+                                &mut record,
+                                &mut actions,
+                                start,
+                                &mut first_action_ms,
+                                &mut *on_action,
+                            )?;
+                            if stopped {
+                                finished = true;
+                                break;
+                            }
+                        }
+                        if finished || steering.is_cancelled() || record.outcome == "stopped" {
                             break;
                         }
                     }
-                    if steering.is_cancelled() || record.outcome == "stopped" {
-                        break;
-                    }
+                    Ok::<_, anyhow::Error>(())
+                })?;
+                if !finished && !line_buf.trim().is_empty() && !steering.is_cancelled() {
+                    finished = handle_stream_line(
+                        &line_buf,
+                        &self.gate,
+                        &mut self.journal,
+                        &self.os,
+                        &self.arbiter,
+                        &steering,
+                        self.interrupt.tts.as_deref(),
+                        mode,
+                        &mut record,
+                        &mut actions,
+                        start,
+                        &mut first_action_ms,
+                        &mut *on_action,
+                    )?;
                 }
-                Ok::<_, anyhow::Error>(())
-            })?;
-            if !line_buf.trim().is_empty() && !steering.is_cancelled() {
-                handle_stream_line(
-                    &line_buf,
-                    &self.gate,
-                    &mut self.journal,
-                    &self.os,
-                    &self.arbiter,
-                    &steering,
-                    self.interrupt.tts.as_deref(),
-                    mode,
-                    &mut record,
-                    &mut actions,
-                    start,
-                    &mut first_action_ms,
-                    &mut *on_action,
-                )?;
+                provider_span.duration_ms = stream_start.elapsed().as_millis();
+                provider_span.detail = Some(format!(
+                    "{} actions dispatched live (step {step}/{max_steps})",
+                    actions.len() - before_count
+                ));
+                record.spans.push(provider_span);
+
+                let saw_done = record
+                    .raw_actions
+                    .iter()
+                    .skip(before_count)
+                    .any(|a| matches!(a, Action::Done { .. }));
+                if finished
+                    || saw_done
+                    || actions.len() == before_count
+                    || steering.is_cancelled()
+                    || record.outcome == "stopped"
+                    || mode == ExecutionMode::DryRun
+                {
+                    break;
+                }
+                // Settle briefly so newly opened apps/menus/pages update before re-observing.
+                std::thread::sleep(std::time::Duration::from_millis(350));
             }
-            provider_span.duration_ms = stream_start.elapsed().as_millis();
-            provider_span.detail = Some(format!("{} actions dispatched live", actions.len()));
-            record.spans.push(provider_span);
         }
 
         drop(watcher);
