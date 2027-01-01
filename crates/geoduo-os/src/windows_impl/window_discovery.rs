@@ -37,12 +37,12 @@ impl WindowDiscovery for WinWindows {
     }
 
     fn open_target(&self, target: &str) -> Result<()> {
-        let target = target.trim();
+        let target = resolve_windows_target(target.trim());
         if target.is_empty() {
             bail!("empty target");
         }
-        // ShellExecuteW handles URLs, folders, and registered app names (calculator, notepad, ...).
-        let wide: Vec<u16> = OsString::from(target)
+        // ShellExecuteW handles URLs, URI schemes, folders, and .exe app names.
+        let wide: Vec<u16> = OsString::from(&target)
             .encode_wide()
             .chain(Some(0))
             .collect();
@@ -62,9 +62,36 @@ impl WindowDiscovery for WinWindows {
         };
         let code = res.0 as usize;
         if code <= 32 {
-            bail!("ShellExecuteW failed with code {code}");
+            bail!("ShellExecuteW failed for '{target}' with code {code}");
         }
         Ok(())
+    }
+}
+
+fn resolve_windows_target(raw: &str) -> String {
+    match raw.to_ascii_lowercase().as_str() {
+        "calculator" | "calc" => "calc.exe".into(),
+        "notepad" | "notes" => "notepad.exe".into(),
+        "paint" => "mspaint.exe".into(),
+        "explorer" | "file explorer" | "files" => "explorer.exe".into(),
+        "terminal" | "windows terminal" => "wt.exe".into(),
+        "powershell" => "powershell.exe".into(),
+        "cmd" | "command prompt" => "cmd.exe".into(),
+        "settings" | "windows settings" => "ms-settings:".into(),
+        "task manager" | "taskmgr" => "taskmgr.exe".into(),
+        "chrome" | "google chrome" => "chrome.exe".into(),
+        "edge" | "microsoft edge" => "msedge.exe".into(),
+        "firefox" => "firefox.exe".into(),
+        "vscode" | "vs code" | "code" => "code.cmd".into(),
+        "snipping tool" => "snippingtool.exe".into(),
+        "clock" => "ms-clock:".into(),
+        "camera" => "microsoft.windows.camera:".into(),
+        "store" | "microsoft store" => "ms-windows-store:".into(),
+        "browser" | "google" => "https://www.google.com".into(),
+        "youtube" => "https://www.youtube.com".into(),
+        "gmail" => "https://mail.google.com".into(),
+        "github" => "https://github.com".into(),
+        _ => raw.to_string(),
     }
 }
 

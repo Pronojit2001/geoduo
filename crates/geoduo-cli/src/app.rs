@@ -785,7 +785,8 @@ pub fn launch() -> Result<()> {
                         &mut t_wide,
                         &mut r_title,
                         windows::Win32::Graphics::Gdi::DT_LEFT
-                            | windows::Win32::Graphics::Gdi::DT_SINGLELINE,
+                            | windows::Win32::Graphics::Gdi::DT_SINGLELINE
+                            | windows::Win32::Graphics::Gdi::DT_NOPREFIX,
                     )
                 };
                 unsafe { SetTextColor(hdc, COLORREF(0x0061A77A)) };
@@ -802,7 +803,8 @@ pub fn launch() -> Result<()> {
                         &mut b_wide,
                         &mut r_brand,
                         windows::Win32::Graphics::Gdi::DT_LEFT
-                            | windows::Win32::Graphics::Gdi::DT_SINGLELINE,
+                            | windows::Win32::Graphics::Gdi::DT_SINGLELINE
+                            | windows::Win32::Graphics::Gdi::DT_NOPREFIX,
                     )
                 };
                 unsafe { SelectObject(hdc, old_font) };
@@ -844,7 +846,8 @@ pub fn launch() -> Result<()> {
                         &mut s_wide,
                         &mut r_sub,
                         windows::Win32::Graphics::Gdi::DT_LEFT
-                            | windows::Win32::Graphics::Gdi::DT_SINGLELINE,
+                            | windows::Win32::Graphics::Gdi::DT_SINGLELINE
+                            | windows::Win32::Graphics::Gdi::DT_NOPREFIX,
                     )
                 };
                 unsafe { SelectObject(hdc, old_sub) };
