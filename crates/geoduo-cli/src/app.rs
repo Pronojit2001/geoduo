@@ -1,10 +1,11 @@
 //! Native Windows desktop app (`geoduo app`, or launching `geoduo.exe` with no args).
 //!
-//! Zero Electron, zero WebView2 — pure Win32 window styled in the GeoDUO/Geodemia
-//! palette (deep navy `#142B54` + sage green `#7AA761`) with an animated
-//! Skydive-style moving dual-wing emblem, command input box, Dry-Run/Live mode
-//! toggle, quick action buttons, scrollable live output log, and native modal
-//! Confirm dialog for irreversible actions.
+//! Pure Win32 UI styled in GeoDUO/Geodemia navy (`#142B54`) + sage green (`#7AA761`)
+//! with:
+//! - Default **Drive** mode (real live desktop control, protected by `SafetyGate`)
+//! - Non-blocking background execution (UI never freezes during Gemini/Ollama turns)
+//! - **Enter** key submits commands immediately
+//! - Built-in **Talk** button for live microphone voice control
 
 use anyhow::Result;
 
@@ -16,41 +17,47 @@ pub fn launch() -> Result<()> {
     use geoduo_os::OsBackend;
     use geoduo_providers::active_provider;
     use geoduo_safety::{Confirmation, SafetyGate};
+    use geoduo_voice::{AsrConfig, StreamingAsr, WhisperAsr, WinMic};
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex, OnceLock};
     use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
     use windows::Win32::Graphics::Gdi::{
-        Arc, BeginPaint, CreateFontW, CreatePen, CreateSolidBrush, DeleteObject, DrawTextW,
-        EndPaint, FillRect, GetStockObject, HBRUSH, InvalidateRect, NULL_BRUSH, PAINTSTRUCT,
-        PS_SOLID, SelectObject, SetBkColor, SetBkMode, SetTextColor, TRANSPARENT,
+        Arc as GdiArc, BeginPaint, CreateFontW, CreatePen, CreateSolidBrush, DeleteObject,
+        DrawTextW, EndPaint, FillRect, GetStockObject, HBRUSH, InvalidateRect, NULL_BRUSH,
+        PAINTSTRUCT, PS_SOLID, SelectObject, SetBkColor, SetBkMode, SetTextColor, TRANSPARENT,
     };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::WindowsAndMessaging::{
         BS_PUSHBUTTON, CreateWindowExW, DefWindowProcW, DispatchMessageW, ES_AUTOHSCROLL,
         ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, GetClientRect, GetDlgItem, GetMessageW,
         GetSystemMetrics, GetWindowTextLengthW, GetWindowTextW, HMENU, KillTimer, LoadIconW, MSG,
-        PostQuitMessage, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN, SW_SHOW, SendMessageW, SetTimer,
-        SetWindowTextW, ShowWindow, TranslateMessage, WINDOW_STYLE, WM_COMMAND, WM_CREATE,
-        WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DESTROY, WM_PAINT, WM_TIMER, WNDCLASSW, WS_BORDER,
-        WS_CAPTION, WS_CHILD, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
-        WS_VSCROLL,
+        PostMessageW, PostQuitMessage, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN, SW_SHOW,
+        SendMessageW, SetTimer, SetWindowTextW, ShowWindow, TranslateMessage, WINDOW_STYLE, WM_APP,
+        WM_COMMAND, WM_CREATE, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DESTROY, WM_KEYDOWN,
+        WM_PAINT, WM_TIMER, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_MINIMIZEBOX,
+        WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
     };
     use windows::core::PCWSTR;
 
     const ID_INPUT: usize = 2001;
     const ID_RUN: usize = 2002;
-    const ID_LIVE_CHK: usize = 2003;
+    const ID_MODE_BTN: usize = 2003;
     const ID_OBSERVE: usize = 2004;
     const ID_UNDO: usize = 2005;
     const ID_DOCTOR: usize = 2006;
-    const ID_HUD: usize = 2007;
+    const ID_NOTCH: usize = 2007;
     const ID_SETTINGS: usize = 2008;
     const ID_LOG: usize = 2009;
     const ID_QUICK_CALC: usize = 2010;
     const ID_QUICK_SCROLL: usize = 2011;
     const ID_QUICK_TAB: usize = 2012;
+    const ID_VOICE: usize = 2013;
     const TIMER_ANIM_ID: usize = 1;
+    const WM_LOG_UPDATE: u32 = WM_APP + 1;
+    const WM_VOICE_DONE: u32 = WM_APP + 2;
+    const VK_RETURN: usize = 0x0D;
 
     struct AppState {
         frame: u32,
@@ -58,11 +65,14 @@ pub fn launch() -> Result<()> {
         navy_brush: isize,
         dark_brush: isize,
         hinstance: isize,
-        /// 0 = Preview (DryRun), 1 = Guide (Coach + Voice), 2 = Drive (Live)
+        /// 0 = Preview (DryRun), 1 = Guide (Coach + Voice), 2 = Drive (Live, default!)
         mode_idx: u8,
+        voice_active: AtomicBool,
+        busy: AtomicBool,
     }
 
     static STATE: OnceLock<Mutex<AppState>> = OnceLock::new();
+    static VOICE_STOP: AtomicBool = AtomicBool::new(false);
 
     struct GuiConfirm;
     impl Confirmation for GuiConfirm {
@@ -82,8 +92,7 @@ pub fn launch() -> Result<()> {
     }
 
     fn get_control_text(hwnd: HWND, id: usize) -> String {
-        let ctrl = unsafe { GetDlgItem(hwnd, id as i32) };
-        let Ok(ctrl) = ctrl else {
+        let Ok(ctrl) = (unsafe { GetDlgItem(hwnd, id as i32) }) else {
             return String::new();
         };
         let len = unsafe { GetWindowTextLengthW(ctrl) } as usize;
@@ -114,82 +123,238 @@ pub fn launch() -> Result<()> {
         }
     }
 
+    fn post_log(hwnd_raw: isize, line: impl Into<String>) {
+        if let Some(lock) = STATE.get()
+            && let Ok(mut st) = lock.lock()
+        {
+            let line = line.into();
+            if !st.log.is_empty() {
+                st.log.push_str("\r\n");
+            }
+            st.log.push_str(&line);
+            if st.log.len() > 16_000 {
+                let cut = st.log.len() - 12_000;
+                st.log = st.log.split_off(cut);
+            }
+        }
+        unsafe {
+            let _ = PostMessageW(
+                HWND(hwnd_raw as *mut _),
+                WM_LOG_UPDATE,
+                WPARAM(0),
+                LPARAM(0),
+            );
+        }
+    }
+
     fn current_mode() -> (ExecutionMode, &'static str) {
         let idx = STATE
             .get()
             .and_then(|m| m.lock().ok())
             .map(|s| s.mode_idx)
-            .unwrap_or(0);
+            .unwrap_or(2);
         match idx {
+            0 => (ExecutionMode::DryRun, "preview"),
             1 => (ExecutionMode::Guide, "guide"),
-            2 => (ExecutionMode::Live, "drive"),
-            _ => (ExecutionMode::DryRun, "preview"),
+            _ => (ExecutionMode::Live, "drive"),
         }
     }
 
     fn mode_button_label(idx: u8) -> &'static str {
         match idx {
-            1 => "Mode: Guide (Speaks steps)",
-            2 => "Mode: Drive (Acts live)",
-            _ => "Mode: Preview (Safe)",
+            0 => "Mode: Preview (Safe)",
+            1 => "Mode: Guide (Speaks)",
+            _ => "Mode: Drive (Live)",
         }
     }
 
-    fn run_command_text(hwnd: HWND, request: &str) {
-        let request = request.trim();
+    fn run_command_async(hwnd: HWND, request: String) {
+        let request = request.trim().to_string();
         if request.is_empty() {
             append_log(
                 hwnd,
-                "[!] Type a command first (e.g. 'scroll down' or 'open calculator').",
+                "[!] Type a command first (e.g. 'open calculator' or 'scroll down').",
             );
             return;
         }
+        if let Some(lock) = STATE.get()
+            && let Ok(st) = lock.lock()
+            && st.busy.swap(true, Ordering::AcqRel)
+        {
+            append_log(hwnd, "[!] Already running a command — please wait...");
+            return;
+        }
+        let hwnd_raw = hwnd.0 as isize;
         let (mode, mode_label) = current_mode();
         append_log(hwnd, &format!("> [{mode_label}] {request}"));
-        let cfg = match Config::load() {
-            Ok(c) => c,
-            Err(e) => {
-                append_log(hwnd, &format!("  [error] config: {e}"));
-                return;
-            }
-        };
-        let speak = cfg.speak_replies;
-        let gate = SafetyGate::new(cfg.clone(), Box::new(GuiConfirm));
-        let mut agent = match AgentLoop::new(cfg, gate, mode) {
-            Ok(a) => {
-                if speak {
-                    a.with_tts(Arc::new(geoduo_voice::WinSapiTts::new()))
-                } else {
-                    a
-                }
-            }
-            Err(e) => {
-                append_log(hwnd, &format!("  [error] agent: {e}"));
-                return;
-            }
-        };
-        let mut lines = Vec::new();
-        match agent.run_streaming(request, mode, |a| lines.push(a.to_string())) {
-            Ok(out) => {
-                if lines.is_empty() {
-                    append_log(hwnd, &format!("  (no actions) [{}]", out.source));
-                } else {
-                    for (i, l) in lines.iter().enumerate() {
-                        append_log(hwnd, &format!("  {}. {l}", i + 1));
+
+        std::thread::spawn(move || {
+            let cfg = match Config::load() {
+                Ok(c) => c,
+                Err(e) => {
+                    post_log(hwnd_raw, format!("  [error] config: {e}"));
+                    if let Some(lock) = STATE.get()
+                        && let Ok(st) = lock.lock()
+                    {
+                        st.busy.store(false, Ordering::Release);
                     }
-                    if mode == ExecutionMode::Guide && speak {
+                    return;
+                }
+            };
+            let speak = cfg.speak_replies;
+            let gate = SafetyGate::new(cfg.clone(), Box::new(GuiConfirm));
+            let mut agent = match AgentLoop::new(cfg, gate, mode) {
+                Ok(a) => {
+                    if speak {
+                        a.with_tts(Arc::new(geoduo_voice::WinSapiTts::new()))
+                    } else {
+                        a
+                    }
+                }
+                Err(e) => {
+                    post_log(hwnd_raw, format!("  [error] agent: {e}"));
+                    if let Some(lock) = STATE.get()
+                        && let Ok(st) = lock.lock()
+                    {
+                        st.busy.store(false, Ordering::Release);
+                    }
+                    return;
+                }
+            };
+
+            let mut step = 0usize;
+            let mut first_caption: Option<String> = None;
+            match agent.run_streaming(&request, mode, |a| {
+                step += 1;
+                if first_caption.is_none() {
+                    first_caption = Some(a.to_string());
+                }
+                post_log(hwnd_raw, format!("  {step}. {a}"));
+            }) {
+                Ok(out) => {
+                    if step == 0 {
+                        post_log(hwnd_raw, format!("  (no actions) [{}]", out.source));
+                    } else if mode == ExecutionMode::Guide
+                        && speak
+                        && let Some(first) = first_caption
+                    {
                         let tts = geoduo_voice::WinSapiTts::new();
-                        let summary = format!("Next step: {}", lines[0]);
-                        let _ = geoduo_voice::TextToSpeech::speak(&tts, &summary, true);
+                        let _ = geoduo_voice::TextToSpeech::speak(
+                            &tts,
+                            &format!("Next step: {first}"),
+                            true,
+                        );
                     }
+                    post_log(
+                        hwnd_raw,
+                        format!("  done ({}) via {}", out.record.outcome, out.source),
+                    );
                 }
-                append_log(
-                    hwnd,
-                    &format!("  done ({}) via {}", out.record.outcome, out.source),
+                Err(e) => post_log(hwnd_raw, format!("  [error] {e}")),
+            }
+
+            if let Some(lock) = STATE.get()
+                && let Ok(st) = lock.lock()
+            {
+                st.busy.store(false, Ordering::Release);
+            }
+        });
+    }
+
+    fn toggle_voice(hwnd: HWND) {
+        let already = STATE
+            .get()
+            .and_then(|m| m.lock().ok())
+            .is_some_and(|s| s.voice_active.load(Ordering::Acquire));
+        if already {
+            VOICE_STOP.store(true, Ordering::Release);
+            append_log(hwnd, "[voice] stopping microphone...");
+            return;
+        }
+        let cfg = Config::load().unwrap_or_default();
+        let Some(endpoint) = cfg.stt_endpoint.clone().filter(|s| !s.trim().is_empty()) else {
+            append_log(
+                hwnd,
+                "[voice] No Voice Server set yet. Click Settings → Voice Server Address (or run `geoduo voice-setup --download`).",
+            );
+            return;
+        };
+        let api_key = std::env::var("GEODUO_STT_API_KEY")
+            .ok()
+            .or_else(|| std::env::var("GEODUO_API_KEY").ok())
+            .or_else(|| std::env::var("OPENAI_API_KEY").ok())
+            .or_else(|| cfg.provider_api_key.clone());
+        let model = cfg.stt_model.clone().unwrap_or_else(|| "whisper-1".into());
+
+        VOICE_STOP.store(false, Ordering::Release);
+        if let Some(lock) = STATE.get()
+            && let Ok(st) = lock.lock()
+        {
+            st.voice_active.store(true, Ordering::Release);
+        }
+        if let Ok(btn) = unsafe { GetDlgItem(hwnd, ID_VOICE as i32) } {
+            let _ = unsafe { SetWindowTextW(btn, PCWSTR(to_wide("Stop Voice").as_ptr())) };
+        }
+        let hwnd_raw = hwnd.0 as isize;
+        append_log(
+            hwnd,
+            "[voice] Listening on microphone... speak a command (click Stop Voice to stop).",
+        );
+
+        std::thread::spawn(move || {
+            let asr_cfg = AsrConfig::new(endpoint, model, api_key);
+            let mic = WinMic::new();
+            let mut asr = WhisperAsr::new(mic, asr_cfg);
+            if let Err(e) = asr.start() {
+                post_log(hwnd_raw, format!("[voice error] could not start mic: {e}"));
+            } else {
+                while !VOICE_STOP.load(Ordering::Acquire) {
+                    if let Ok(Some(transcript)) = asr.poll_final() {
+                        let t = transcript.trim().to_string();
+                        if !t.is_empty() {
+                            post_log(hwnd_raw, format!("[heard] {t}"));
+                            let (mode, _) = current_mode();
+                            let speak = cfg.speak_replies;
+                            let gate = SafetyGate::new(cfg.clone(), Box::new(GuiConfirm));
+                            if let Ok(agent) = AgentLoop::new(cfg.clone(), gate, mode) {
+                                let mut agent = if speak {
+                                    agent.with_tts(Arc::new(geoduo_voice::WinSapiTts::new()))
+                                } else {
+                                    agent
+                                };
+                                match agent.run_streaming(&t, mode, |a| {
+                                    post_log(hwnd_raw, format!("  -> {a}"));
+                                }) {
+                                    Ok(out) => post_log(
+                                        hwnd_raw,
+                                        format!(
+                                            "  done ({}) via {}",
+                                            out.record.outcome, out.source
+                                        ),
+                                    ),
+                                    Err(e) => post_log(hwnd_raw, format!("  [error] {e}")),
+                                }
+                            }
+                        }
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(60));
+                }
+                let _ = asr.stop();
+            }
+            if let Some(lock) = STATE.get()
+                && let Ok(st) = lock.lock()
+            {
+                st.voice_active.store(false, Ordering::Release);
+            }
+            unsafe {
+                let _ = PostMessageW(
+                    HWND(hwnd_raw as *mut _),
+                    WM_VOICE_DONE,
+                    WPARAM(0),
+                    LPARAM(0),
                 );
             }
-            Err(e) => append_log(hwnd, &format!("  [denied/error] {e}")),
-        }
+        });
     }
 
     unsafe extern "system" fn wnd_proc(
@@ -205,7 +370,6 @@ pub fn launch() -> Result<()> {
                     .and_then(|m| m.lock().ok())
                     .map(|s| HINSTANCE(s.hinstance as *mut _))
                     .unwrap_or_default();
-                let font_name = to_wide("Segoe UI");
                 let font = unsafe {
                     CreateFontW(
                         16,
@@ -221,19 +385,20 @@ pub fn launch() -> Result<()> {
                         0,
                         5,
                         0,
-                        PCWSTR(font_name.as_ptr()),
+                        PCWSTR(to_wide("Segoe UI").as_ptr()),
                     )
                 };
+                let f = font.0 as usize;
 
                 let edit_cls = to_wide("EDIT");
                 let btn_cls = to_wide("BUTTON");
 
                 // Command input box
-                let input = unsafe {
+                if let Ok(input) = unsafe {
                     CreateWindowExW(
                         Default::default(),
                         PCWSTR(edit_cls.as_ptr()),
-                        PCWSTR(to_wide("scroll down").as_ptr()),
+                        PCWSTR(to_wide("open calculator").as_ptr()),
                         WS_CHILD
                             | WS_VISIBLE
                             | WS_BORDER
@@ -241,65 +406,66 @@ pub fn launch() -> Result<()> {
                             | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
                         24,
                         92,
-                        470,
+                        378,
                         32,
                         hwnd,
                         HMENU(ID_INPUT as *mut _),
                         hinst,
                         None,
                     )
-                };
-                if let Ok(input) = input {
+                } {
                     unsafe {
                         let _ = SendMessageW(
                             input,
                             windows::Win32::UI::WindowsAndMessaging::WM_SETFONT,
-                            WPARAM(font.0 as usize),
+                            WPARAM(f),
                             LPARAM(1),
                         );
                     }
                 }
 
-                // Run button
-                if let Ok(btn) = unsafe {
-                    CreateWindowExW(
-                        Default::default(),
-                        PCWSTR(btn_cls.as_ptr()),
-                        PCWSTR(to_wide("Run").as_ptr()),
-                        WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_PUSHBUTTON as u32),
-                        504,
-                        92,
-                        92,
-                        32,
-                        hwnd,
-                        HMENU(ID_RUN as *mut _),
-                        hinst,
-                        None,
-                    )
-                } {
-                    unsafe {
-                        let _ = SendMessageW(
-                            btn,
-                            windows::Win32::UI::WindowsAndMessaging::WM_SETFONT,
-                            WPARAM(font.0 as usize),
-                            LPARAM(1),
-                        );
+                // Run + Voice buttons
+                for (id, label, x, w) in [(ID_RUN, "Run", 412, 86), (ID_VOICE, "Talk", 506, 90)] {
+                    if let Ok(btn) = unsafe {
+                        CreateWindowExW(
+                            Default::default(),
+                            PCWSTR(btn_cls.as_ptr()),
+                            PCWSTR(to_wide(label).as_ptr()),
+                            WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_PUSHBUTTON as u32),
+                            x,
+                            92,
+                            w,
+                            32,
+                            hwnd,
+                            HMENU(id as *mut _),
+                            hinst,
+                            None,
+                        )
+                    } {
+                        unsafe {
+                            let _ = SendMessageW(
+                                btn,
+                                windows::Win32::UI::WindowsAndMessaging::WM_SETFONT,
+                                WPARAM(f),
+                                LPARAM(1),
+                            );
+                        }
                     }
                 }
 
-                // 3-mode cycle button (Preview -> Guide -> Drive) + quick-try chips
+                // Mode toggle (defaults to Drive/Live!) + quick-try chips
                 if let Ok(mbtn) = unsafe {
                     CreateWindowExW(
                         Default::default(),
-                        PCWSTR(to_wide("BUTTON").as_ptr()),
-                        PCWSTR(to_wide(mode_button_label(0)).as_ptr()),
+                        PCWSTR(btn_cls.as_ptr()),
+                        PCWSTR(to_wide(mode_button_label(2)).as_ptr()),
                         WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_PUSHBUTTON as u32),
                         24,
-                        131,
+                        132,
                         276,
                         26,
                         hwnd,
-                        HMENU(ID_LIVE_CHK as *mut _),
+                        HMENU(ID_MODE_BTN as *mut _),
                         hinst,
                         None,
                     )
@@ -308,7 +474,7 @@ pub fn launch() -> Result<()> {
                         let _ = SendMessageW(
                             mbtn,
                             windows::Win32::UI::WindowsAndMessaging::WM_SETFONT,
-                            WPARAM(font.0 as usize),
+                            WPARAM(f),
                             LPARAM(1),
                         );
                     }
@@ -325,9 +491,9 @@ pub fn launch() -> Result<()> {
                             PCWSTR(to_wide(label).as_ptr()),
                             WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_PUSHBUTTON as u32),
                             x,
-                            131,
+                            132,
                             88,
-                            24,
+                            26,
                             hwnd,
                             HMENU(id as *mut _),
                             hinst,
@@ -338,7 +504,7 @@ pub fn launch() -> Result<()> {
                             let _ = SendMessageW(
                                 btn,
                                 windows::Win32::UI::WindowsAndMessaging::WM_SETFONT,
-                                WPARAM(font.0 as usize),
+                                WPARAM(f),
                                 LPARAM(1),
                             );
                         }
@@ -350,11 +516,11 @@ pub fn launch() -> Result<()> {
                     (ID_OBSERVE, "Check Screen", 24),
                     (ID_UNDO, "Undo", 136),
                     (ID_DOCTOR, "Health Check", 248),
-                    (ID_HUD, "Notch", 360),
+                    (ID_NOTCH, "Notch", 360),
                     (ID_SETTINGS, "Settings", 484),
                 ];
                 for (id, label, x) in buttons {
-                    let w = if id == ID_HUD { 112 } else { 104 };
+                    let w = if id == ID_NOTCH { 112 } else { 104 };
                     if let Ok(btn) = unsafe {
                         CreateWindowExW(
                             Default::default(),
@@ -362,7 +528,7 @@ pub fn launch() -> Result<()> {
                             PCWSTR(to_wide(label).as_ptr()),
                             WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_PUSHBUTTON as u32),
                             x,
-                            166,
+                            168,
                             w,
                             30,
                             hwnd,
@@ -375,7 +541,7 @@ pub fn launch() -> Result<()> {
                             let _ = SendMessageW(
                                 btn,
                                 windows::Win32::UI::WindowsAndMessaging::WM_SETFONT,
-                                WPARAM(font.0 as usize),
+                                WPARAM(f),
                                 LPARAM(1),
                             );
                         }
@@ -394,9 +560,9 @@ pub fn launch() -> Result<()> {
                             | WS_VSCROLL
                             | WINDOW_STYLE((ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY) as u32),
                         24,
-                        208,
+                        210,
                         572,
-                        216,
+                        214,
                         hwnd,
                         HMENU(ID_LOG as *mut _),
                         hinst,
@@ -434,18 +600,33 @@ pub fn launch() -> Result<()> {
                 let _ = unsafe { SetTimer(hwnd, TIMER_ANIM_ID, 40, None) };
                 LRESULT(0)
             }
+            WM_LOG_UPDATE => {
+                if let Some(lock) = STATE.get()
+                    && let Ok(st) = lock.lock()
+                    && let Ok(edit) = unsafe { GetDlgItem(hwnd, ID_LOG as i32) }
+                {
+                    let wide = to_wide(&st.log);
+                    let _ = unsafe { SetWindowTextW(edit, PCWSTR(wide.as_ptr())) };
+                }
+                LRESULT(0)
+            }
+            WM_VOICE_DONE => {
+                if let Ok(btn) = unsafe { GetDlgItem(hwnd, ID_VOICE as i32) } {
+                    let _ = unsafe { SetWindowTextW(btn, PCWSTR(to_wide("Talk").as_ptr())) };
+                }
+                append_log(hwnd, "[voice] stopped");
+                LRESULT(0)
+            }
             WM_PAINT => {
                 let mut ps = PAINTSTRUCT::default();
                 let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
                 let mut rect = RECT::default();
                 let _ = unsafe { GetClientRect(hwnd, &mut rect) };
 
-                // Main navy background
                 let bg = unsafe { CreateSolidBrush(COLORREF(0x00341A0C)) };
                 unsafe { FillRect(hdc, &rect, bg) };
                 let _ = unsafe { DeleteObject(bg) };
 
-                // Header band #142B54
                 let header = RECT {
                     left: 0,
                     top: 0,
@@ -456,7 +637,6 @@ pub fn launch() -> Result<()> {
                 unsafe { FillRect(hdc, &header, hbrush) };
                 let _ = unsafe { DeleteObject(hbrush) };
 
-                // Sage green accent stripe
                 let stripe = RECT {
                     left: 0,
                     top: 74,
@@ -484,9 +664,8 @@ pub fn launch() -> Result<()> {
                 let white_pen = unsafe { CreatePen(PS_SOLID, 4, COLORREF(0x00FFFFFF)) };
                 let old_brush = unsafe { SelectObject(hdc, GetStockObject(NULL_BRUSH)) };
                 let old_pen = unsafe { SelectObject(hdc, sage_pen) };
-
                 let _ = unsafe {
-                    Arc(
+                    GdiArc(
                         hdc,
                         cx - r,
                         cy - r,
@@ -500,7 +679,7 @@ pub fn launch() -> Result<()> {
                 };
                 let _ = unsafe { SelectObject(hdc, white_pen) };
                 let _ = unsafe {
-                    Arc(
+                    GdiArc(
                         hdc,
                         cx - r,
                         cy - r,
@@ -512,13 +691,12 @@ pub fn launch() -> Result<()> {
                         cy + ((a2 + 2.0).sin() * r as f32) as i32,
                     )
                 };
-
                 unsafe { SelectObject(hdc, old_pen) };
                 unsafe { SelectObject(hdc, old_brush) };
                 let _ = unsafe { DeleteObject(sage_pen) };
                 let _ = unsafe { DeleteObject(white_pen) };
 
-                // Header right-side active provider badge (Gemini / Ollama / Demo)
+                // Active provider badge
                 let cfg_now = Config::load().unwrap_or_default();
                 let badge_text = match (&cfg_now.provider_model, &cfg_now.provider_endpoint) {
                     (Some(m), Some(ep)) if ep.contains("googleapis") => format!("Gemini  •  {m}"),
@@ -528,7 +706,7 @@ pub fn launch() -> Result<()> {
                     _ => "Instant Mode".into(),
                 };
                 let pill_rect = RECT {
-                    left: rect.right - 216,
+                    left: rect.right - 224,
                     top: 22,
                     right: rect.right - 20,
                     bottom: 52,
@@ -597,7 +775,7 @@ pub fn launch() -> Result<()> {
                 let mut r_title = RECT {
                     left: 80,
                     top: 14,
-                    right: 590,
+                    right: 390,
                     bottom: 44,
                 };
                 let mut t_wide: Vec<u16> = OsStr::new("GeoDUO").encode_wide().collect();
@@ -610,12 +788,11 @@ pub fn launch() -> Result<()> {
                             | windows::Win32::Graphics::Gdi::DT_SINGLELINE,
                     )
                 };
-
                 unsafe { SetTextColor(hdc, COLORREF(0x0061A77A)) };
                 let mut r_brand = RECT {
                     left: 174,
                     top: 14,
-                    right: 590,
+                    right: 390,
                     bottom: 44,
                 };
                 let mut b_wide: Vec<u16> = OsStr::new("by Geodemia").encode_wide().collect();
@@ -654,11 +831,11 @@ pub fn launch() -> Result<()> {
                 let mut r_sub = RECT {
                     left: 80,
                     top: 46,
-                    right: 590,
+                    right: 390,
                     bottom: 68,
                 };
                 let mut s_wide: Vec<u16> =
-                    OsStr::new("Real-time voice & screen desktop agent  •  Esc×2 stops live runs")
+                    OsStr::new("Voice & screen desktop agent  •  Esc×2 stops")
                         .encode_wide()
                         .collect();
                 unsafe {
@@ -682,12 +859,13 @@ pub fn launch() -> Result<()> {
                     SetTextColor(hdc, COLORREF(0x00FFFFFF));
                     SetBkColor(hdc, COLORREF(0x00341A0C));
                 }
-                let brush = STATE
-                    .get()
-                    .and_then(|m| m.lock().ok())
-                    .map(|s| s.navy_brush)
-                    .unwrap_or(0);
-                LRESULT(brush)
+                LRESULT(
+                    STATE
+                        .get()
+                        .and_then(|m| m.lock().ok())
+                        .map(|s| s.navy_brush)
+                        .unwrap_or(0),
+                )
             }
             WM_CTLCOLOREDIT => {
                 let hdc = windows::Win32::Graphics::Gdi::HDC(wparam.0 as *mut _);
@@ -695,12 +873,13 @@ pub fn launch() -> Result<()> {
                     SetTextColor(hdc, COLORREF(0x00F8FAFC));
                     SetBkColor(hdc, COLORREF(0x0024120A));
                 }
-                let brush = STATE
-                    .get()
-                    .and_then(|m| m.lock().ok())
-                    .map(|s| s.dark_brush)
-                    .unwrap_or(0);
-                LRESULT(brush)
+                LRESULT(
+                    STATE
+                        .get()
+                        .and_then(|m| m.lock().ok())
+                        .map(|s| s.dark_brush)
+                        .unwrap_or(0),
+                )
             }
             WM_TIMER if wparam.0 == TIMER_ANIM_ID => {
                 if let Some(lock) = STATE.get()
@@ -719,16 +898,16 @@ pub fn launch() -> Result<()> {
             }
             WM_COMMAND => {
                 match wparam.0 & 0xFFFF {
-                    ID_LIVE_CHK => {
+                    ID_MODE_BTN => {
                         let next_idx = if let Some(lock) = STATE.get()
                             && let Ok(mut st) = lock.lock()
                         {
                             st.mode_idx = (st.mode_idx + 1) % 3;
                             st.mode_idx
                         } else {
-                            0
+                            2
                         };
-                        if let Ok(btn) = unsafe { GetDlgItem(hwnd, ID_LIVE_CHK as i32) } {
+                        if let Ok(btn) = unsafe { GetDlgItem(hwnd, ID_MODE_BTN as i32) } {
                             let label = to_wide(mode_button_label(next_idx));
                             let _ = unsafe { SetWindowTextW(btn, PCWSTR(label.as_ptr())) };
                         }
@@ -736,11 +915,12 @@ pub fn launch() -> Result<()> {
                     }
                     ID_RUN => {
                         let req = get_control_text(hwnd, ID_INPUT);
-                        run_command_text(hwnd, &req);
+                        run_command_async(hwnd, req);
                     }
-                    ID_QUICK_CALC => run_command_text(hwnd, "open calculator"),
-                    ID_QUICK_SCROLL => run_command_text(hwnd, "scroll down"),
-                    ID_QUICK_TAB => run_command_text(hwnd, "next tab"),
+                    ID_VOICE => toggle_voice(hwnd),
+                    ID_QUICK_CALC => run_command_async(hwnd, "open calculator".into()),
+                    ID_QUICK_SCROLL => run_command_async(hwnd, "scroll down".into()),
+                    ID_QUICK_TAB => run_command_async(hwnd, "next tab".into()),
                     ID_OBSERVE => {
                         let cfg = Config::load().unwrap_or_default();
                         let os = Arc::new(OsBackend::new());
@@ -783,7 +963,7 @@ pub fn launch() -> Result<()> {
                         append_log(
                             hwnd,
                             &format!(
-                                "[doctor] provider={prov} hotkey={} local_models={}",
+                                "[health] provider={prov} hotkey={} local_servers={}",
                                 cfg.hotkey,
                                 if found.is_empty() {
                                     "none".into()
@@ -793,7 +973,7 @@ pub fn launch() -> Result<()> {
                             ),
                         );
                     }
-                    ID_HUD => {
+                    ID_NOTCH => {
                         let cfg = Config::load().unwrap_or_default();
                         let prov = active_provider(&cfg)
                             .map(|p| p.info().name)
@@ -803,7 +983,7 @@ pub fn launch() -> Result<()> {
                         });
                         append_log(
                             hwnd,
-                            "[notch] launched Dynamic Notch at top-center (click to expand, Esc to close)",
+                            "[notch] Dynamic Notch opened at top-center (click to expand, Esc to close)",
                         );
                     }
                     ID_SETTINGS => {
@@ -819,6 +999,7 @@ pub fn launch() -> Result<()> {
                 LRESULT(0)
             }
             WM_DESTROY => {
+                VOICE_STOP.store(true, Ordering::Release);
                 let _ = unsafe { KillTimer(hwnd, TIMER_ANIM_ID) };
                 unsafe { PostQuitMessage(0) };
                 LRESULT(0)
@@ -837,7 +1018,9 @@ pub fn launch() -> Result<()> {
             navy_brush: navy_brush.0 as isize,
             dark_brush: dark_brush.0 as isize,
             hinstance: hinstance.0 as isize,
-            mode_idx: 0,
+            mode_idx: 2, // Drive (Live) by default!
+            voice_active: AtomicBool::new(false),
+            busy: AtomicBool::new(false),
         })
     });
 
@@ -855,20 +1038,17 @@ pub fn launch() -> Result<()> {
     unsafe { RegisterClassW(&wc) };
 
     let win_w = 636;
-    let win_h = 478;
+    let win_h = 480;
     let sx = unsafe { GetSystemMetrics(SM_CXSCREEN) };
     let sy = unsafe { GetSystemMetrics(SM_CYSCREEN) };
-    let x = ((sx - win_w) / 2).max(0);
-    let y = ((sy - win_h) / 2).max(0);
-
     let hwnd = unsafe {
         CreateWindowExW(
             Default::default(),
             PCWSTR(class_name.as_ptr()),
             PCWSTR(title.as_ptr()),
             WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
-            x,
-            y,
+            ((sx - win_w) / 2).max(0),
+            ((sy - win_h) / 2).max(0),
             win_w,
             win_h,
             None,
@@ -880,11 +1060,21 @@ pub fn launch() -> Result<()> {
     let _ = unsafe { ShowWindow(hwnd, SW_SHOW) };
     append_log(
         hwnd,
-        "Welcome to GeoDUO by Geodemia!\r\nJust type what you want (for example: 'open calculator' or 'scroll down') and press Run.\r\nPreview mode is ON by default so nothing moves until you turn on Live Mode.\r\nClick Settings anytime to pick a free local AI (Ollama) or cloud model.",
+        "GeoDUO v0.7.0 ready in Drive (Live) mode!\r\nType a command and press Enter (or click Run), click Talk to speak, or try Calc / Scroll / Tab.\r\nRisky actions always ask before running. Press Esc×2 anytime to stop.",
     );
 
     let mut msg = MSG::default();
     while unsafe { GetMessageW(&mut msg, None, 0, 0) }.as_bool() {
+        // Intercept Enter inside the command input box so users don't have to click Run.
+        if msg.message == WM_KEYDOWN
+            && msg.wParam.0 == VK_RETURN
+            && let Ok(input) = unsafe { GetDlgItem(hwnd, ID_INPUT as i32) }
+            && msg.hwnd == input
+        {
+            let req = get_control_text(hwnd, ID_INPUT);
+            run_command_async(hwnd, req);
+            continue;
+        }
         let _ = unsafe { TranslateMessage(&msg) };
         unsafe { DispatchMessageW(&msg) };
     }
